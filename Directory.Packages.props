@@ -27,7 +27,7 @@
     <PackageVersion Include="Microsoft.Extensions.AI.OpenAI" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.AI.Evaluation" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.AI.Evaluation.Quality" Version="11.0.1" />
-    <PackageVersion Include="Anthropic" Version="13.16.0" />
+    <PackageVersion Include="Anthropic" Version="13.20.0" />
     <PackageVersion Include="OpenAI" Version="2.15.0" />
     <!-- Spike 3 settled on 1.9.1: 16 kHz mono float32, CPU runtime (Metal on Apple Silicon). -->
     <PackageVersion Include="Whisper.net" Version="1.9.1" />
