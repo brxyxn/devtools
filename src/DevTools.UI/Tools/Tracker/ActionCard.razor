@@ -1,0 +1,224 @@
+@* One AI action: function name, what changed, before → after badges, Undo (then Redo). A delete waits for the user:
+   Delete / Keep. A rejected call (unknown id, over the limit) says why. *@
+@using System.Globalization
+@using DevTools.AI
+@using DevTools.Core.Tracker
+
+@switch (Action.State)
+{
+    case ActionState.NeedsConfirmation:
+        <div class="acard is-confirm" data-action="@Action.Index">
+            <Icon Name="alert" Class="icon-sm" />
+            <div class="body">
+                <div class="fn">@Action.FunctionName · needs confirmation</div>
+                <div class="what">Delete @KindName(Before) “@Before?.Title”?</div>
+                @if (Before is { } b)
+                {
+                    <div class="from-to">Created @TrackerDays.ToLocal(b.CreatedUtc, Page.Clock).ToString("d MMM", CultureInfo.InvariantCulture)@(b.TicketKey is { } k ? $" · {k}" : "")</div>
+                }
+                <div class="row confirm-actions">
+                    <button class="btn btn-sm btn-danger" data-act="confirm-delete" disabled="@Running" @onclick="() => Page.ConfirmDeleteAsync(Capture, Action, true)">Delete</button>
+                    <button class="btn btn-sm" data-act="keep" disabled="@Running" @onclick="() => Page.ConfirmDeleteAsync(Capture, Action, false)">Keep</button>
+                </div>
+            </div>
+        </div>
+        break;
+
+    case ActionState.Declined:
+        <div class="acard is-undone" data-action="@Action.Index">
+            <Icon Name="x" Class="icon-sm" />
+            <div class="body">
+                <div class="fn">@Action.FunctionName · kept</div>
+                <div class="what">Kept “@Before?.Title”</div>
+            </div>
+        </div>
+        break;
+
+    case ActionState.Rejected:
+        <div class="acard is-rejected" data-action="@Action.Index">
+            <Icon Name="circle-slash" Class="icon-sm" />
+            <div class="body">
+                <div class="fn">@Action.FunctionName · not applied</div>
+                <div class="what">@Action.Detail</div>
+            </div>
+        </div>
+        break;
+
+    default:
+        var undone = Action.UndoneUtc is not null;
+        <div class="acard @(undone ? "is-undone" : null)" data-action="@Action.Index" data-fn="@Action.FunctionName">
+            <Icon Name="check-circle" Class="icon-sm" />
+            <div class="body">
+                <div class="fn">@Action.FunctionName</div>
+                <div class="what">@What</div>
+                <div class="from-to">
+                    @switch (Action.FunctionName)
+                    {
+                        case TrackerFunctions.CreateItem:
+                            @CreatedDetail
+                            break;
+                        case TrackerFunctions.DeleteItem:
+                            <span class="badge badge-err">Deleted</span>
+                            break;
+                        case TrackerFunctions.Reschedule:
+                            <span class="badge">@Before?.Day.ToString("ddd d MMM", CultureInfo.InvariantCulture)</span><Icon Name="arrow-right" Class="icon-sm" /><span class="badge badge-info">@After?.Day.ToString("ddd d MMM", CultureInfo.InvariantCulture)</span>
+                            break;
+                        case TrackerFunctions.LinkTicket:
+                            <Icon Name="link" Class="icon-sm" /><span class="chip">@After?.TicketKey</span>
+                            break;
+                        default:
+                            @if (Before is { } from && After is { } to && from.Status != to.Status)
+                            {
+                                <span class="badge @BadgeClass(from.Status)">@TrackerViews.StatusLabel(from.Status)</span>
+                                <Icon Name="arrow-right" Class="icon-sm" />
+                                <span class="badge @BadgeClass(to.Status)">@TrackerViews.StatusLabel(to.Status)</span>
+                            }
+                            else
+                            {
+                                <span>@Changes</span>
+                            }
+                            @if (Action.Detail is { } note)
+                            {
+                                <span>“@note”</span>
+                            }
+                            break;
+                    }
+                </div>
+            </div>
+            @if (undone)
+            {
+                <button class="btn btn-sm btn-ghost" data-act="redo" disabled="@Running" @onclick="() => Page.RedoActionAsync(Capture, Action)"><Icon Name="refresh" Class="icon-sm" />Redo</button>
+            }
+            else
+            {
+                <button class="btn btn-sm btn-ghost" data-act="undo" disabled="@Running" @onclick="() => Page.UndoActionAsync(Capture, Action)"><Icon Name="undo" Class="icon-sm" />Undo</button>
+            }
+        </div>
+        break;
+}
+
+@code {
+    [CascadingParameter] public TrackerPage Page { get; set; } = default!;
+
+    [Parameter, EditorRequired] public CaptureMessage Capture { get; set; } = default!;
+
+    [Parameter, EditorRequired] public AppliedAction Action { get; set; } = default!;
+
+    private Item? Before => ItemSnapshots.Read(Action.BeforeJson);
+
+    private Item? After => ItemSnapshots.Read(Action.AfterJson);
+
+    private bool Running => Capture.State == CaptureState.Running;
+
+    private string What
+    {
+        get
+        {
+            var item = After ?? Before;
+            if (item is null)
+            {
+                return "";
+            }
+
+            var prefix = Action.FunctionName == TrackerFunctions.CreateItem ? KindName(item) : item.TicketKey;
+            return prefix is null ? item.Title : $"{Capitalise(prefix)} · {item.Title}";
+        }
+    }
+
+    private string CreatedDetail
+    {
+        get
+        {
+            if (After is not { } a)
+            {
+                return "";
+            }
+
+            var parts = new List<string>();
+            if (a.DueUtc is { } due)
+            {
+                var local = TrackerDays.ToLocal(due, Page.Clock);
+                parts.Add((DateOnly.FromDateTime(local) == Page.Today ? "today " : local.ToString("ddd d MMM ", CultureInfo.InvariantCulture)) + local.ToString("HH:mm", CultureInfo.InvariantCulture));
+            }
+
+            if (a.Status != ItemStatus.Todo)
+            {
+                parts.Add(TrackerViews.StatusLabel(a.Status));
+            }
+
+            if (a.Priority is { } p)
+            {
+                parts.Add($"P{p}");
+            }
+
+            if (a.TicketKey is { } key)
+            {
+                parts.Add(key);
+            }
+
+            return parts.Count == 0 ? "To do" : string.Join(" · ", parts);
+        }
+    }
+
+    // A one-line diff for update_item: which fields changed.
+    private string Changes
+    {
+        get
+        {
+            if (Before is not { } b || After is not { } a)
+            {
+                return "";
+            }
+
+            var changed = new List<string>();
+            if (b.Title != a.Title)
+            {
+                changed.Add("title");
+            }
+
+            if (b.Priority != a.Priority)
+            {
+                changed.Add(a.Priority is { } p ? $"P{p}" : "no priority");
+            }
+
+            if (b.DueUtc != a.DueUtc)
+            {
+                changed.Add(a.DueUtc is { } d ? "due " + TrackerDays.ToLocal(d, Page.Clock).ToString("HH:mm", CultureInfo.InvariantCulture) : "no due time");
+            }
+
+            if (b.Details != a.Details)
+            {
+                changed.Add("details");
+            }
+
+            if (!b.Tags.SequenceEqual(a.Tags))
+            {
+                changed.Add("tags");
+            }
+
+            if (b.Kind != a.Kind)
+            {
+                changed.Add(KindName(a));
+            }
+
+            return changed.Count == 0 ? "No visible change" : string.Join(" · ", changed);
+        }
+    }
+
+    private static string KindName(Item? item) => item?.Kind switch
+    {
+        ItemKind.Ticket => "ticket",
+        ItemKind.Note => "note",
+        _ => "task",
+    };
+
+    private static string Capitalise(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
+
+    private static string BadgeClass(ItemStatus status) => status switch
+    {
+        ItemStatus.Doing => "badge-info",
+        ItemStatus.Blocked => "badge-err",
+        ItemStatus.Done => "badge-ok",
+        _ => "",
+    };
+}

@@ -1,0 +1,80 @@
+/* JSON Normalizer styles, from the JSON Normalizer frames in the Penpot design. Loaded by JsonNormalizerPage through <HeadContent>;
+   shared components (.btn, .seg, .switch, .badge, .callout, .panel, .table, .empty, .split, .editor …) are in app.css.
+   The dotted "renamed" underline inside the output editor is .dt-renamed in app.css (an editor highlight). */
+
+/* The page fills the content area edge to edge (the mockup's .content.is-flush) without changing the shell. */
+.content:has(> .jn-page) { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.jn-page { display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative; }
+
+.jn-drop-hint { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-subtle); font-size: var(--text-sm); }
+.jn-page .statusbar > span { display: inline-flex; align-items: center; gap: 5px; }
+
+/* Options toolbar. */
+.jn-opt { display: inline-flex; align-items: center; gap: var(--space-2); }
+.jn-opt-label { font-size: var(--text-sm); color: var(--fg-muted); }
+.jn-select { min-width: 0; }
+.jn-select .select-trigger { height: 24px; font-size: var(--text-sm); }
+
+.jn-work { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3) var(--space-6); overflow: auto; }
+.jn-callout-actions { margin-top: var(--space-2); align-items: center; }
+
+/* "Choose…" reveals the four collision rules. */
+.jn-choices { display: grid; gap: var(--space-1); margin-top: var(--space-2); }
+.jn-choices label { display: flex; align-items: flex-start; gap: var(--space-2); padding: 6px var(--space-2); border-radius: var(--radius-md); cursor: pointer; font-size: var(--text-sm); }
+.jn-choices label:hover { background: var(--bg-hover); }
+.jn-choices input { margin-top: 3px; accent-color: var(--accent); }
+
+/* Input | output split; the divider sets --input-w (jsonNormalizer.js). */
+.jn-split { flex: 1; min-height: 240px; }
+.jn-split > .jn-input { flex: 0 0 var(--input-w, calc(50% - 4px)) !important; min-width: 0; }
+.jn-split > .jn-output { flex: 1 1 0 !important; min-width: 0; }
+.jn-split .editor { flex: 1; min-width: 0; }
+.jn-split .editor-head { min-width: 0; }
+.jn-split .editor-head .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jn-split .editor-head .subtle, .jn-split .editor-head .badge { white-space: nowrap; }
+.jn-page.is-empty .jn-output, .jn-page.is-empty .jn-divider { display: none; }
+.jn-page.is-empty .jn-split > .jn-input { flex: 1 1 auto !important; }
+
+/* The Monaco editors sit inside the mockup's editor frame (head + foot), so they drop their own border. */
+.jn-editor-body { flex: 1; min-height: 0; position: relative; display: flex; }
+.jn-editor-body .jn-code { flex: 1; border: 0; border-radius: 0; min-height: 0; }
+.jn-output.is-stale .jn-editor-body .jn-code { opacity: 0.45; }
+.jn-rn { text-decoration: underline dotted var(--accent-text); text-underline-offset: 3px; }
+
+/* "No output …" over the output editor. */
+.jn-out-empty { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-6); background: var(--bg-inset); color: var(--fg-muted); font-size: var(--text-sm); text-align: center; }
+
+/* Rename summary: closed by default, the table scrolls at 220 px. */
+.jn-summary { flex: none; }
+.jn-summary summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3); height: 36px; flex-wrap: nowrap; white-space: nowrap; }
+.jn-summary summary::-webkit-details-marker { display: none; }
+.jn-summary .jn-chev { transition: transform var(--dur-fast) var(--ease); }
+.jn-summary[open] .jn-chev { transform: rotate(90deg); }
+.jn-summary .jn-table-wrap { max-height: 220px; overflow: auto; border-top: 1px solid var(--border); }
+.jn-summary .table td { font-family: var(--font-mono); font-size: var(--text-sm); word-break: break-all; }
+.jn-summary tr.is-collision td:last-child { color: var(--warn); }
+
+/* Empty state: over the (empty) input editor, so a click anywhere else still lands in the editor. */
+.jn-empty-wrap { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--space-4); background: var(--bg-inset); z-index: 2; }
+.jn-empty { max-width: 640px; width: 100%; background: var(--bg-inset); }
+.jn-empty-hint { font-size: var(--text-sm); display: inline-flex; align-items: center; gap: 6px; }
+.jn-page.is-empty .jn-empty-wrap { pointer-events: none; }
+.jn-page.is-empty .jn-empty { pointer-events: auto; }
+
+/* Drag-and-drop anywhere on the page (jsonNormalizer.js toggles .is-dragging). */
+.jn-drop-overlay { display: none; position: absolute; inset: 0; z-index: 3; place-items: center; gap: var(--space-2); border: 1.5px dashed var(--accent); border-radius: var(--radius-lg); background: var(--accent-soft); color: var(--accent-text); font-weight: var(--weight-medium); }
+.jn-page.is-dragging .jn-drop-overlay { display: grid; }
+
+/* Keep the options on one row in a 1024 px window: the option labels and the badge's text go first (the badge keeps
+   its lock icon and tooltip). */
+@media (max-width: 1200px) {
+  .jn-page .toolbar .jn-opt-label, .jn-lock-text { display: none; }
+}
+
+@media (max-width: 860px) {
+  .jn-work { padding: var(--space-3) var(--space-4) 64px; }
+  .jn-split { flex-direction: column; flex: none; min-height: 0; }
+  .jn-split > .pane { flex: none !important; height: 360px; }
+  .jn-split > .jn-divider { display: none; }
+  .jn-split > .jn-output { margin-top: var(--space-3); }
+}

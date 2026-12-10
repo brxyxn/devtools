@@ -1,0 +1,144 @@
+@* Daily Tracker (v1.0.0). Layout from the Daily Tracker frames in the Penpot design: tabs, the selected view, the Assistant panel with
+   its composer (v1.10.0, the Daily Tracker frames in the Penpot design), and a status bar. State and actions live in
+   TrackerPage.razor.cs. *@
+@page "/tools/tracker"
+@using DevTools.AI
+@using DevTools.AI.Voice
+@using DevTools.Core.Tracker
+
+<ShellPage Tool="_tool" Actions="VisibleActions" />
+
+@* Tool-local styles: loaded with the page, so the shell's stylesheet does not grow with every tool. *@
+<HeadContent>
+    <link rel="stylesheet" href="@Assets["_content/devtools-ui/css/tracker.css"]" />
+</HeadContent>
+
+<SectionContent SectionName="page-actions">
+    @if (AiReady)
+    {
+        <button class="model-chip hide-narrow" data-tip="AI provider — change in Settings" @onclick='() => OpenSettings("ai")'>
+            <span class="dot"></span>@AiLabel
+        </button>
+    }
+    else
+    {
+        <button class="model-chip hide-narrow" @onclick='() => OpenSettings("ai")'>
+            <span class="dot is-off"></span>No AI provider
+        </button>
+    }
+</SectionContent>
+
+@* DEV NOTE: IsFixed is left false on purpose: children re-render whenever the page does, so they always show the
+   page's current state. *@
+<CascadingValue Value="this">
+    <div class="tr-page @(AssistantOpen ? "is-assistant-open" : null)">
+        <div class="tabs" role="tablist">
+            @foreach (var (tab, label, icon) in _tabs.Where(t => TimeTrackingOn || t.Tab != TrackerTab.Time))
+            {
+                <button class="tab @(Tab == tab ? "is-on" : null)" role="tab" aria-selected="@(Tab == tab ? "true" : "false")" data-tab="@tab"
+                        @onclick="() => ShowTabAsync(tab)">
+                    <Icon Name="@icon" Class="icon-sm" />@label
+                    @if (tab == TrackerTab.Today && Items.Count > 0)
+                    {
+                        <span class="count">@Items.Count</span>
+                    }
+                    @if (tab == TrackerTab.Pending && Pending.Count > 0)
+                    {
+                        <span class="count" id="pending-count">@Pending.Count</span>
+                    }
+                </button>
+            }
+        </div>
+
+        <div class="tr">
+            <div class="tr-main">
+                <div class="tr-scroll">
+                    @if (_loaded)
+                    {
+                        @switch (Tab)
+                        {
+                            case TrackerTab.Today:
+                                <TodayView />
+                                break;
+                            case TrackerTab.Pending:
+                                <PendingView />
+                                break;
+                            case TrackerTab.History:
+                                <HistoryView />
+                                break;
+                            case TrackerTab.Standup:
+                                <StandupView />
+                                break;
+                            case TrackerTab.Time:
+                                <TimeView />
+                                break;
+                        }
+
+                        @if (TimeEdit is { } edit)
+                        {
+                            <TimeEditPopover @key="(edit.Item.Id, edit.Day)" Target="edit" />
+                        }
+                    }
+                </div>
+            </div>
+            <AssistantPanel />
+        </div>
+
+        @* Narrow window only (CSS): opens the Assistant drawer. The dot means a reply is running or a question waits (v1.12.0). *@
+        <button class="btn btn-primary fab" id="assistant-fab" aria-label="Show Assistant" aria-expanded="@(AssistantOpen ? "true" : "false")"
+                @onclick="ToggleAssistant">
+            <Icon Name="sparkles" Class="icon-sm" />Assistant
+            @if (ReplyRunning)
+            {
+                <span class="badge-dot" aria-label="Replying"></span>
+            }
+            else if (QuestionWaiting)
+            {
+                <span class="badge-dot" aria-label="A question is waiting"></span>
+            }
+        </button>
+
+        <div class="statusbar">
+            @if (!AiReady)
+            {
+                <span id="ai-status">○ AI off</span>
+            }
+            else if (LastCaptureFailed)
+            {
+                <span id="ai-status"><span class="err">●</span> Last AI call failed</span>
+            }
+            else
+            {
+                <span id="ai-status"><span class="ok">●</span> @AiProviders.Name(ActiveAi!.Provider) ready</span>
+            }
+            <span><Icon Name="mic" Class="icon-sm" /> @VoiceStatus</span>
+            @if (LastSavedUtc is { } saved)
+            {
+                <span class="hide-narrow">Saved to SQLite @TrackerDays.ToLocal(saved, Clock).ToString("HH:mm")</span>
+            }
+            <span class="push hide-narrow">Drag items to reorder · <Keys Chord="_help" /> all shortcuts</span>
+        </div>
+    </div>
+</CascadingValue>
+
+@code {
+    private static readonly (TrackerTab Tab, string Label, string Icon)[] _tabs =
+    [
+        (TrackerTab.Today, "Today", "tracker"),
+        (TrackerTab.Pending, "Pending", "carry"),
+        (TrackerTab.History, "History", "history"),
+        (TrackerTab.Standup, "Stand-up", "note"),
+        (TrackerTab.Time, "Time", "clock"),
+    ];
+
+    private static readonly KeyChord _help = new("F1");
+
+    private string VoiceStatus => Voice.Readiness switch
+    {
+        VoiceReadiness.Ready => $"Whisper {Voice.Model} · local",
+        VoiceReadiness.Preparing => "Preparing voice…",
+        VoiceReadiness.Downloading => "Downloading Whisper model…",
+        VoiceReadiness.Failed => "Voice unavailable",
+        _ => "Whisper · downloads on first use",
+    };
+}

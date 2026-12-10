@@ -1,0 +1,136 @@
+@page "/"
+@using Microsoft.Extensions.Hosting
+
+@* Home: a first-run welcome and the grid of every tool with its Alt+digit jump. The Today summary and Recent
+   list from the mockup appear once the Daily Tracker (v1.0.0) and tool history exist. *@
+
+<ShellPage Title="Home" Description="Every tool, one keystroke away" HasEditor="_showEditorDemo" />
+
+<div class="home">
+    @if (!_welcomeDismissed)
+    {
+        <div class="callout callout-info">
+            <Icon Name="sparkles" />
+            <div class="grow">
+                <div class="callout-title">Welcome to DevTools</div>
+                <div class="muted">
+                    Everything runs on this machine and is stored in one local SQLite file. Press <Keys Chord="_paletteKeys" />
+                    to search tools and actions, or <Keys Chord="_helpKeys" /> to see every shortcut.
+                </div>
+                <div class="row-wrap welcome-actions">
+                    <button class="btn btn-primary" @onclick="() => Commands.RunAsync(GlobalActions.Palette)">
+                        <Icon Name="command" Class="icon-sm" />Open the command palette
+                    </button>
+                    <button class="btn" @onclick="Commands.ToggleThemeAsync">Switch theme</button>
+                    <button class="btn btn-ghost" @onclick="DismissWelcome">Got it</button>
+                </div>
+            </div>
+        </div>
+    }
+
+    <section>
+        <h2 class="section-h">
+            All tools
+            @if (Registry.Tools.Count > 0)
+            {
+                <span class="grow"></span>
+                <span class="jump-hint">Jump with <Keys Chord="GlobalActions.JumpKeys(0)" /> … <Keys Chord="GlobalActions.JumpKeys(Math.Min(Registry.Tools.Count, 10) - 1)" /></span>
+            }
+        </h2>
+
+        @if (Registry.Tools.Count == 0)
+        {
+            <div class="empty">
+                <div class="empty-icon"><Icon Name="layers" /></div>
+                <h3>No tools yet</h3>
+                <p>The shell is ready. The first tools arrive in v1.0.0, starting with the Daily Tracker.</p>
+            </div>
+        }
+        else
+        {
+            <div class="tool-grid">
+                @foreach (var tool in Registry.Tools)
+                {
+                    <a class="tool-card" href="@tool.Route.TrimStart('/')">
+                        <span class="ti"><Icon Name="@tool.Icon" /></span>
+                        <span class="grow">
+                            <span class="tt">@tool.Title</span>
+                            <span class="td">@tool.Description</span>
+                        </span>
+                        <span class="tk"><Keys Chord="Registry.JumpKeys(tool)" /></span>
+                    </a>
+                }
+            </div>
+        }
+    </section>
+
+    @if (_showEditorDemo)
+    {
+        <section>
+            <h2 class="section-h">Code editor demo <span class="badge badge-warn">Development only</span></h2>
+            <p class="muted demo-hint">
+                The GoLand keymap every tool's editor gets. Try <Keys Chord="_duplicateKeys" /> to duplicate a line,
+                <Keys Chord="_moveKeys" /> to move it, then <Keys Chord="_undoKeys" /> to undo the move.
+                <Keys Chord="_helpKeys" /> lists every editor shortcut.
+            </p>
+            <CodeEditor @bind-Value="_demoText" Language="@_demoLanguage" Markers="_demoMarkers" Class="demo-editor" AriaLabel="Code editor demo" />
+            <div class="row-wrap demo-status">
+                <span class="muted">@_demoText.Length characters, @LineCount lines (updates after you stop typing)</span>
+                <span class="grow"></span>
+                <Select @bind-Value="_demoLanguage" Options="_demoLanguages" AriaLabel="Demo language" />
+                <button class="btn btn-sm" @onclick="ToggleDemoMarker">@(_demoMarkers.Count == 0 ? "Show a sample marker" : "Clear the marker")</button>
+            </div>
+        </section>
+    }
+</div>
+
+@code {
+    [Inject] private ToolRegistry Registry { get; set; } = default!;
+    [Inject] private ShellCommands Commands { get; set; } = default!;
+    [Inject] private ISettingsStore Settings { get; set; } = default!;
+    [Inject] private IHostEnvironment Environment { get; set; } = default!;
+
+    private static readonly KeyChord _paletteKeys = new("Mod+K");
+    private static readonly KeyChord _helpKeys = new("F1");
+    private static readonly KeyChord _duplicateKeys = new("Mod+D");
+    private static readonly KeyChord _moveKeys = new("Alt+Shift+ArrowUp");
+    private static readonly KeyChord _undoKeys = new("Mod+Z");
+
+    // The CodeEditor demo is for checking the editor during development (spec: "dev builds only"); installed and
+    // Docker builds run as Production and never show it.
+    private bool _showEditorDemo;
+    private string _demoText = """
+        {
+          "name": "DevTools",
+          "tools": ["Daily Tracker", "JSON Validator", "Diff Viewer"],
+          "editor": { "keymap": "GoLand", "theme": "follows the app" },
+          "tryThis": "Ctrl+D duplicates this line"
+        }
+        """;
+    private IReadOnlyList<EditorMarker> _demoMarkers = [];
+    private string _demoLanguage = "json";
+    private static readonly SelectOption<string>[] _demoLanguages =
+        [new("json", "JSON"), new("csharp", "C#"), new("markdown", "Markdown"), new("plaintext", "Plain text")];
+
+    private int LineCount => _demoText.Count(c => c == '\n') + 1;
+
+    // Start dismissed so the callout does not flash before the setting is read.
+    private bool _welcomeDismissed = true;
+
+    // DEV NOTE: OnInitializedAsync is the component's async setup — React's useEffect(() => { load() }, []),
+    // except Blazor awaits it before the first full render (during prerendering too).
+    protected override async Task OnInitializedAsync()
+    {
+        _showEditorDemo = Environment.IsDevelopment();
+        _welcomeDismissed = await Settings.GetAsync(SettingKeys.WelcomeDismissed, false);
+    }
+
+    private void ToggleDemoMarker() =>
+        _demoMarkers = _demoMarkers.Count > 0 ? [] : [new EditorMarker(5, 4, "A sample marker: tools put parse errors here.", MarkerSeverity.Warning)];
+
+    private async Task DismissWelcome()
+    {
+        _welcomeDismissed = true;
+        await Settings.SetAsync(SettingKeys.WelcomeDismissed, true);
+    }
+}

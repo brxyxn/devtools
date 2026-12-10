@@ -1,0 +1,11 @@
+@* <Icon Name="settings" Class="icon-sm" /> — an inline SVG from the shared set in Icons.cs.
+
+   DEV NOTE: (MarkupString) tells Razor "this string is trusted HTML, do not escape it" — React's
+   dangerouslySetInnerHTML. Safe here because the strings are our own constants, never user input. *@
+<svg class="icon @Class" viewBox="0 0 24 24" aria-hidden="true">@((MarkupString)Icons.Paths(Name))</svg>
+
+@code {
+    [Parameter, EditorRequired] public string? Name { get; set; }
+
+    [Parameter] public string? Class { get; set; }
+}

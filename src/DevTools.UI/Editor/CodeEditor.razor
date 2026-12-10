@@ -1,0 +1,274 @@
+@* A Monaco code editor with the app's GoLand keymap, theme and font size.
+
+       <CodeEditor @bind-Value="_json" Language="json" Markers="_errors" Class="my-editor" />
+
+   The editor fills its box, so give it a height (Class or Style). Pages that show one should also pass
+   HasEditor to <ShellPage>, so the shortcut help lists the editor keymap.
+
+   DEV NOTE: `@bind-Value` is Blazor's two-way binding: shorthand for Value="_json" ValueChanged="v => _json = v",
+   like Vue's v-model. ValueChanged fires after a short pause in typing (300 ms) or when the editor loses focus,
+   not on every key. *@
+@implements IAsyncDisposable
+@inject EditorInterop Interop
+@inject ShellState Shell
+
+<div class="code-editor @Class" style="@Style" @ref="_host"></div>
+
+@code {
+    [Parameter] public string? Value { get; set; }
+
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+
+    /// <summary>Monaco language id: "json", "csharp", "markdown", "plaintext", …</summary>
+    [Parameter] public string Language { get; set; } = "plaintext";
+
+    [Parameter] public bool ReadOnly { get; set; }
+
+    /// <summary>Soft-wrap long lines at the editor's width (e.g. minified JSON). Off by default.</summary>
+    [Parameter] public bool WordWrap { get; set; }
+
+    [Parameter] public IReadOnlyList<EditorMarker>? Markers { get; set; }
+
+    /// <summary>Styled ranges without a message (e.g. the Normalizer's dotted underline on renamed keys).</summary>
+    [Parameter] public IReadOnlyList<EditorHighlight>? Highlights { get; set; }
+
+    /// <summary>
+    /// A second, small set of highlights kept in its own layer (the Regex Checker's selected match), so changing it
+    /// does not resend a large <see cref="Highlights"/> list.
+    /// </summary>
+    [Parameter] public IReadOnlyList<EditorHighlight>? FocusHighlights { get; set; }
+
+    /// <summary>A one-line input: no gutter or scrollbars, Enter ignored, pasted line breaks removed. Read once, at creation.</summary>
+    [Parameter] public bool SingleLine { get; set; }
+
+    /// <summary>Grey text shown while the editor is empty. Read once, at creation.</summary>
+    [Parameter] public string? Placeholder { get; set; }
+
+    /// <summary>Overrides the "Editor font size" setting. Leave null to follow Settings.</summary>
+    [Parameter] public int? FontSize { get; set; }
+
+    /// <summary>Screen-reader name, e.g. "JSON input".</summary>
+    [Parameter] public string? AriaLabel { get; set; }
+
+    /// <summary>Pause after the last keystroke before <see cref="ValueChanged"/> fires (default 300 ms). Read once, at creation.</summary>
+    [Parameter] public int? DebounceMs { get; set; }
+
+    /// <summary>The caret's 1-based line and column, for a "Ln 14, Col 5" status. Throttled; only sent when set.</summary>
+    [Parameter] public EventCallback<(int Line, int Column)> CursorChanged { get; set; }
+
+    /// <summary>
+    /// The user replaced the whole text in one edit (select all, then type, paste or delete); fires at once, before
+    /// <see cref="ValueChanged"/>. A tool can use it to forget the old file name. Only sent when set.
+    /// </summary>
+    [Parameter] public EventCallback Replaced { get; set; }
+
+    [Parameter] public string? Class { get; set; }
+
+    [Parameter] public string? Style { get; set; }
+
+    private readonly EditorText _text = new();
+    private ElementReference _host;
+    private DotNetObjectReference<EditorCallbacks>? _callbacks;
+    private int? _id;
+    private bool _disposed;
+
+    // What the browser editor has now, so only real changes cross the wire.
+    private string _language = "";
+    private bool _readOnly;
+    private bool _wordWrap;
+    private int _fontSize;
+    private IReadOnlyList<EditorMarker> _markers = [];
+    private IReadOnlyList<EditorHighlight> _highlights = [];
+    private IReadOnlyList<EditorHighlight> _focusHighlights = [];
+
+    private int EffectiveFontSize => FontSize ?? Shell.EditorFontSize;
+
+    protected override void OnInitialized() => Shell.Changed += OnShellChanged;
+
+    // DEV NOTE: Monaco needs a real DOM element, which exists only after the first render in the browser (never
+    // during server prerendering) — the same reason React code creates editors in useEffect, not in render.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        _callbacks = DotNetObjectReference.Create(new EditorCallbacks(OnEditorChangedAsync, OnCursorChangedAsync, OnReplacedAsync));
+        _language = Language;
+        _readOnly = ReadOnly;
+        _wordWrap = WordWrap;
+        _fontSize = EffectiveFontSize;
+        _id = await Interop.CreateAsync(_host, _callbacks, Shell.Platform, _text.Start(Value), _language, _readOnly, _fontSize, AriaLabel,
+            DebounceMs, reportCursor: CursorChanged.HasDelegate, reportReplace: Replaced.HasDelegate, wordWrap: _wordWrap,
+            singleLine: SingleLine, placeholder: Placeholder);
+        if (_disposed)
+        {
+            await Interop.DisposeEditorAsync(_id.Value);
+            return;
+        }
+
+        // Parameters may have changed while the editor was being created.
+        await SyncAsync();
+    }
+
+    protected override Task OnParametersSetAsync() => SyncAsync();
+
+    /// <summary>Puts the cursor in the editor.</summary>
+    public Task FocusAsync() => _id is { } id ? Interop.FocusAsync(id) : Task.CompletedTask;
+
+    /// <summary>Scrolls to a 1-based line (e.g. an error) and puts the cursor there.</summary>
+    public Task RevealLineAsync(int line, int column = 1) =>
+        _id is { } id ? Interop.RevealLineAsync(id, line, column) : Task.CompletedTask;
+
+    /// <summary>Scrolls a 1-based range into view (centred when off screen); caret and focus stay where they are.</summary>
+    public Task RevealRangeAsync(int line, int column, int endLine, int endColumn) =>
+        _id is { } id ? Interop.RevealRangeAsync(id, line, column, endLine, endColumn) : Task.CompletedTask;
+
+    /// <summary>Inserts a Monaco snippet at the caret and selects its first placeholder; reported back like typing.</summary>
+    public Task InsertSnippetAsync(string snippet) =>
+        _id is { } id ? Interop.InsertSnippetAsync(id, snippet) : Task.CompletedTask;
+
+    /// <summary>Inserts text at a position as one undoable edit (Ctrl/⌘+Z reverts it); reported back like typing.</summary>
+    public Task InsertTextAsync(int line, int column, string text) =>
+        _id is { } id ? Interop.InsertTextAsync(id, line, column, text) : Task.CompletedTask;
+
+    /// <summary>Pastes text over the selection, as one undoable edit; reported back like typing.</summary>
+    public Task InsertAtCursorAsync(string text) =>
+        _id is { } id ? Interop.InsertAtCursorAsync(id, text) : Task.CompletedTask;
+
+    /// <summary>The editor's own Undo.</summary>
+    public Task UndoAsync() => _id is { } id ? Interop.UndoAsync(id) : Task.CompletedTask;
+
+    /// <summary>
+    /// The caret right now, or null when the editor is not ready. Cursor reports are throttled to every 100 ms, so
+    /// read this before an action that must use where the caret is at this moment.
+    /// </summary>
+    public async Task<(int Line, int Column)?> GetCursorAsync() =>
+        _id is { } id && await Interop.GetPositionAsync(id) is [var line, var column] ? (line, column) : null;
+
+    /// <summary>
+    /// The latest text, including an edit still inside the debounce (which is then reported through
+    /// <see cref="ValueChanged"/> first). Use it before an action that must see what was just typed.
+    /// </summary>
+    public async Task<string> FlushAsync()
+    {
+        if (_id is not { } id)
+        {
+            return _text.Current;
+        }
+
+        if (await Interop.TakePendingAsync(id))
+        {
+            var value = await Interop.ReadValueAsync(id);
+            _text.FromEditor(value);
+            await ValueChanged.InvokeAsync(value);
+        }
+
+        return _text.Current;
+    }
+
+    private Task OnReplacedAsync(int editorId) => _id == editorId ? Replaced.InvokeAsync() : Task.CompletedTask;
+
+    private Task OnCursorChangedAsync(int editorId, int line, int column) =>
+        _id == editorId ? CursorChanged.InvokeAsync((line, column)) : Task.CompletedTask;
+
+    // Sends whatever differs between the parameters and the browser editor.
+    private async Task SyncAsync()
+    {
+        if (_id is not { } id || _disposed)
+        {
+            return;
+        }
+
+        var replaced = false;
+        if (_text.Push(Value) is { } text)
+        {
+            await Interop.SetValueAsync(id, text);
+            replaced = true;
+        }
+
+        var language = Language != _language ? Language : null;
+        bool? readOnly = ReadOnly != _readOnly ? ReadOnly : null;
+        int? fontSize = EffectiveFontSize != _fontSize ? EffectiveFontSize : null;
+        bool? wordWrap = WordWrap != _wordWrap ? WordWrap : null;
+        if (language is not null || readOnly is not null || fontSize is not null || wordWrap is not null)
+        {
+            (_language, _readOnly, _fontSize, _wordWrap) = (Language, ReadOnly, EffectiveFontSize, WordWrap);
+            await Interop.UpdateAsync(id, language, readOnly, fontSize, wordWrap);
+        }
+
+        // A new text from .NET replaces the whole model, which collapses its decorations: send them again even when
+        // they are equal to the last ones (the same collision line after switching case, say).
+        var markers = Markers ?? [];
+        if (!markers.SequenceEqual(_markers) || (replaced && markers.Count > 0))
+        {
+            _markers = markers;
+            await Interop.SetMarkersAsync(id, markers);
+        }
+
+        var highlights = Highlights ?? [];
+        if (!highlights.SequenceEqual(_highlights) || (replaced && highlights.Count > 0))
+        {
+            _highlights = highlights;
+            await Interop.SetHighlightsAsync(id, highlights);
+        }
+
+        var focus = FocusHighlights ?? [];
+        if (!focus.SequenceEqual(_focusHighlights) || (replaced && focus.Count > 0))
+        {
+            _focusHighlights = focus;
+            await Interop.SetHighlightsAsync(id, focus, "focus");
+        }
+    }
+
+    // Only the font size matters here; the theme is followed by codeEditor.js itself.
+    private void OnShellChanged()
+    {
+        if (FontSize is null && Shell.EditorFontSize != _fontSize)
+        {
+            _ = InvokeAsync(SyncAsync);
+        }
+    }
+
+    private async Task OnEditorChangedAsync(int editorId, string? value)
+    {
+        if (_id is not { } id || editorId != id)
+        {
+            return;
+        }
+
+        value ??= await Interop.ReadValueAsync(id);
+        _text.FromEditor(value);
+        await ValueChanged.InvokeAsync(value);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        Shell.Changed -= OnShellChanged;
+        try
+        {
+            if (_id is { } id)
+            {
+                // Report an edit still inside the debounce, so navigating away right after typing loses nothing.
+                if (await Interop.TakePendingAsync(id))
+                {
+                    var value = await Interop.ReadValueAsync(id);
+                    _text.FromEditor(value);
+                    await ValueChanged.InvokeAsync(value);
+                }
+
+                await Interop.DisposeEditorAsync(id);
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            // The tab closed: the browser editor is gone with it, and so is its unsent edit.
+        }
+        finally
+        {
+            _callbacks?.Dispose();
+        }
+    }
+}

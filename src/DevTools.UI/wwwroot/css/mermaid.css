@@ -1,0 +1,124 @@
+/* Mermaid Editor styles, from the Mermaid Editor frames in the Penpot design. Loaded by MermaidPage through <HeadContent>; shared
+   components (.toolbar, .btn, .split, .divider, .editor-head/-foot, .callout, .dialog, .seg, .switch, .tabs, .empty,
+   .grid-bg …) are in app.css. The diagram's own colours come from mermaid's theme (mermaid-interop.js). */
+
+/* The page fills the content area edge to edge (the mockup's .content.is-flush) without changing the shell. */
+.content:has(> .mm-page) { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.mm-page { display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative; }
+.mm-page .statusbar > span { display: inline-flex; align-items: center; gap: 5px; }
+.mm-toolbar { flex-wrap: wrap; row-gap: var(--space-2); }
+.mm-title { gap: 6px; min-width: 0; }
+.mm-name { font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 32ch; }
+.mm-name-field { height: 26px; width: 240px; font-size: var(--text-sm); }
+.mm-name-field input { font-family: var(--font-mono); }
+.mm-name-field.is-invalid { border-color: var(--err); }
+.mm-name-error { display: flex; align-items: center; gap: 6px; padding: var(--space-1) var(--space-6); font-size: var(--text-sm); border-bottom: 1px solid var(--border); background: var(--err-soft); }
+.mm-drop-hint { font-size: var(--text-xs); display: inline-flex; align-items: center; gap: 4px; }
+.mm-theme { gap: 6px; }
+.mm-theme-sel .select { height: 24px; min-width: 120px; font-size: var(--text-sm); }
+.dirty { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); display: inline-block; flex: none; }
+
+/* templates menu */
+.menu-wrap { position: relative; }
+.menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: var(--z-overlay); min-width: 260px; background: var(--bg-panel); border-radius: var(--radius-lg); box-shadow: var(--shadow-pop); padding: var(--space-1); }
+.menu-label { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: .06em; color: var(--fg-subtle); padding: var(--space-2) var(--space-2) var(--space-1); }
+.menu-item { display: flex; align-items: center; gap: var(--space-2); width: 100%; padding: 6px var(--space-2); border: 0; background: transparent; border-radius: var(--radius-md); cursor: pointer; color: var(--fg); text-align: left; font: inherit; }
+.menu-item:hover:not(:disabled), .menu-item:focus-visible { background: var(--bg-hover); }
+.menu-item:disabled { color: var(--fg-subtle); cursor: default; }
+.menu-item .d { color: var(--fg-subtle); font-size: var(--text-xs); margin-left: auto; font-family: var(--font-mono); }
+.menu-sep { height: 1px; background: var(--border); margin: var(--space-1) 0; }
+.mm-snip-icon { width: 16px; text-align: center; font-size: var(--text-xs); }
+.mm-menu-scrim { position: fixed; inset: 0; z-index: calc(var(--z-overlay) - 1); }
+
+.mm-wrap { flex: 1; min-height: 0; display: flex; position: relative; }
+
+/* saved diagrams drawer */
+.mm-drawer { width: 228px; flex: none; border-right: 1px solid var(--border); background: var(--bg-panel); display: flex; flex-direction: column; min-height: 0; }
+.mm-drawer .head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); }
+/* The + button holds its tooltip-with-keys (.tip, v1.14.0), positioned from the button. */
+.mm-drawer .head #mm-new { position: relative; }
+/* Centred under the + as in the Penpot frame (the top-bar toggle's tooltip is left-aligned instead, so it never runs
+   off the window's left edge; here there is room on both sides). */
+.mm-drawer .head #mm-new > .tip { left: 50%; transform: translateX(-50%); }
+.mm-drawer .head .title { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: .05em; color: var(--fg-muted); font-weight: var(--weight-medium); flex: 1; }
+.mm-filter { padding: var(--space-2); }
+.mm-filter .input-group { height: 26px; }
+.mm-drawer .list { overflow-y: auto; flex: 1; padding: var(--space-1); }
+.mm-list-empty { padding: var(--space-3); font-size: var(--text-xs); }
+.dg { display: flex; align-items: center; gap: var(--space-2); padding: 6px var(--space-2); border-radius: var(--radius-md); cursor: pointer; color: var(--fg-muted); min-height: 42px; }
+.dg:hover { background: var(--bg-hover); color: var(--fg); }
+.dg.is-active { background: var(--accent-soft); color: var(--fg); }
+.dg .grow { min-width: 0; }
+.dg .nm { font: 12.5px var(--font-mono); color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dg .meta { font-size: var(--text-xs); color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dg .icon-btn { width: 22px; height: 22px; opacity: 0; flex: none; }
+.dg:hover .icon-btn, .dg.is-active .icon-btn, .dg .icon-btn:focus-visible { opacity: 1; }
+.mm-drawer .foot { padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border); font-size: var(--text-xs); color: var(--fg-subtle); }
+
+/* split: source (flex-basis from the page, 20 %–75 %) · divider · preview */
+.mm-split { flex: 1; min-width: 0; }
+.mm-split > .pane-source { flex: 0 0 40%; padding: var(--space-3) 0 var(--space-3) var(--space-3); }
+.mm-split > .pane-preview { flex: 1; min-width: 0; }
+.mm-split.is-dragging { cursor: col-resize; user-select: none; }
+.mm-split .divider:focus-visible { outline: none; }
+.mm-split .divider:focus-visible::after { background: var(--accent); width: 2px; left: 3.5px; }
+.mm-source { flex: 1; min-height: 0; }
+.mm-source .editor-head .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.mm-source .editor-head .btn { flex: none; }
+.mm-editor-body { flex: 1; min-height: 0; padding: 0; display: flex; }
+.mm-editor { flex: 1; min-height: 0; height: 100%; }
+.mm-callout { border-radius: 0; border-width: 1px 0 0; padding: var(--space-2) var(--space-3); font-size: var(--text-sm); }
+.mm-source .editor-foot .err { color: var(--err); display: inline-flex; align-items: center; gap: 4px; }
+
+/* preview canvas */
+.mm-canvas { position: relative; flex: 1; min-height: 0; overflow: hidden; outline: none; cursor: grab; touch-action: none; }
+.mm-canvas.is-grabbing { cursor: grabbing; }
+.mm-canvas:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+/* No will-change: transform here. It makes the browser rasterise the SVG once and scale that bitmap, so zooming in
+   blurs it; without it the SVG is redrawn at each zoom level and stays sharp (v1.9.1). */
+.mm-stage { position: absolute; left: 50%; top: 50%; transform-origin: 0 0; }
+.mm-stage svg { display: block; overflow: visible; max-width: none; }
+.mm-canvas.is-stale .mm-stage { opacity: .55; filter: saturate(.6); }
+.mm-canvas-empty { position: absolute; inset: 0; display: grid; place-items: center; font-size: var(--text-sm); pointer-events: none; }
+.canvas-badge { position: absolute; top: var(--space-3); left: var(--space-3); z-index: 2; box-shadow: var(--shadow-sm); display: inline-flex; align-items: center; gap: 4px; }
+.zoombar { position: absolute; right: var(--space-3); bottom: var(--space-3); z-index: 2; display: flex; align-items: center; gap: 2px; padding: 2px; background: var(--bg-raised); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-sm); cursor: default; }
+.zoombar .icon-btn { width: 26px; height: 26px; }
+.zoombar .pct { min-width: 52px; height: 26px; border: 0; background: transparent; color: var(--fg); font: 12px var(--font-mono); cursor: pointer; border-radius: var(--radius-sm); }
+.zoombar .pct:hover { background: var(--bg-hover); }
+.zoombar [data-tip]:hover::after { top: auto; bottom: calc(100% + 8px); left: auto; right: 0; transform: none; }
+.zoom-hint { position: absolute; left: var(--space-3); bottom: var(--space-3); z-index: 2; font-size: var(--text-xs); color: var(--fg-subtle); display: flex; gap: var(--space-2); align-items: center; pointer-events: none; }
+
+/* page dialogs (export, Markdown block picker). Not the shell's .overlay: the shell would take Esc and the page's keys. */
+.mm-overlay { position: fixed; inset: 0; background: var(--bg-scrim); z-index: var(--z-overlay); display: flex; align-items: flex-start; justify-content: center; padding: 10vh var(--space-4) var(--space-4); }
+.mm-export { max-width: 780px; max-height: 84vh; }
+.exp { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: var(--space-4); }
+.exp-prev { border: 1px solid var(--border); border-radius: var(--radius-md); display: grid; place-items: center; padding: var(--space-3); min-height: 260px; background: var(--bg-inset); overflow: hidden; }
+.exp-prev.is-transparent { background-color: var(--bg-raised); background-image: linear-gradient(45deg, var(--bg-hover) 25%, transparent 25%, transparent 75%, var(--bg-hover) 75%), linear-gradient(45deg, var(--bg-hover) 25%, transparent 25%, transparent 75%, var(--bg-hover) 75%); background-size: 16px 16px; background-position: 0 0, 8px 8px; }
+.exp-prev svg { width: 100%; max-width: 100%; max-height: 360px; height: auto; }
+.exp .stack { gap: var(--space-3); }
+.mm-ext { font-size: var(--text-sm); color: var(--fg-muted); }
+.mm-md-list { display: flex; flex-direction: column; gap: 2px; }
+.mm-md-row { display: flex; align-items: center; gap: var(--space-2); width: 100%; text-align: left; }
+
+/* narrow tabs, empty state */
+.tabs.mm-tabs { padding: 0 var(--space-4); }
+.empty-wrap { flex: 1; overflow: auto; padding: var(--space-6); display: flex; justify-content: center; align-items: flex-start; }
+.empty-wrap .empty { max-width: 680px; width: 100%; }
+.tpl-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); width: 100%; max-width: 520px; }
+.tpl-grid button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-raised); cursor: pointer; text-align: left; color: var(--fg); font: inherit; }
+.tpl-grid button:hover { border-color: var(--accent-border); }
+.tpl-grid small { color: var(--fg-subtle); font-size: var(--text-xs); font-family: var(--font-mono); }
+.mm-drop-line { font-size: var(--text-xs); }
+
+@media (max-width: 860px) {
+  .mm-drawer { position: absolute; inset: 0 auto 0 0; z-index: var(--z-sticky); box-shadow: var(--shadow-pop); width: min(260px, 80vw); }
+  .mm-split > .divider { display: none; }
+  .mm-split > .pane-source { flex: 1 1 auto !important; padding: var(--space-3); }
+  .mm-split.tab-source > .pane-preview, .mm-split.tab-preview > .pane-source { display: none; }
+  .exp { grid-template-columns: 1fr; }
+  .exp-prev { min-height: 180px; }
+  .tpl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .empty-wrap { padding: var(--space-3); }
+  .zoom-hint { display: none; }
+  .mm-name-error { padding: var(--space-1) var(--space-4); }
+}

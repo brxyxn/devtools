@@ -1,0 +1,13 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Tests for the host project: the web/Docker update check against a faked GitHub API, and the loopback
+       guard against an in-memory server (TestHost: real ASP.NET Core pipeline, no sockets). -->
+  <PropertyGroup>
+    <!-- The API tests call AddOpenApi(); its source generator (XML comments → OpenAPI) needs interceptors here too. -->
+    <InterceptorsNamespaces>$(InterceptorsNamespaces);Microsoft.AspNetCore.OpenApi.Generated</InterceptorsNamespaces>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" />
+    <ProjectReference Include="..\..\src\DevTools.Web\DevTools.Web.csproj" />
+    <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
+  </ItemGroup>
+</Project>

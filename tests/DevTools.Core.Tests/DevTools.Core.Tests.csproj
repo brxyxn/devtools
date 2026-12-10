@@ -1,0 +1,10 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <!-- xUnit packages and OutputType come from ../Directory.Build.props. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\DevTools.Core\DevTools.Core.csproj" />
+    <!-- Test doubles shared with other test projects; the scripted model needs DevTools.AI, so it is left out here. -->
+    <Compile Include="..\Shared\InMemoryTrackerStore.cs;..\Shared\FakeClock.cs;..\Shared\MemorySettingsStore.cs" LinkBase="Shared" />
+    <!-- Before/after files for the patch tests (v1.8.0), copied next to the test binary. -->
+    <None Update="Diff\Fixtures\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,61 @@
+@* v1.15.0 time chip at the start of a Today row's meta (Today with timers frame). Running: accent dot + time; paused or
+   done: muted time. With an estimate it shows the whole-task total against it ("3h 10m / 4h"): amber when over, green
+   with ✓ when done within it. Click (or T on the row) opens Edit time. *@
+@using DevTools.Core.Tracker
+
+@if (Time.HasTime)
+{
+    <button class="time-chip @StateClass" data-time-chip="@Item.Id" data-tip="@Tip" aria-label="Edit time — @Tip"
+            @onclick="() => Page.OpenTimeEditAsync(Item, Page.Today, Selector)" @onclick:stopPropagation>
+        @if (Time.Running)
+        {
+            <span class="time-dot" aria-hidden="true"></span>
+        }
+        <span class="time-val">@Value</span>@if (Item.EstimateMinutes is { } estimate)
+        {
+            <span class="time-est"> / @TimeFormat.Minutes(estimate)</span>
+            @if (Estimate == EstimateState.Beaten)
+            {
+                <span class="time-ok" aria-label="within the estimate"> ✓</span>
+            }
+        }
+    </button>
+}
+
+@code {
+    [CascadingParameter] public TrackerPage Page { get; set; } = default!;
+
+    [Parameter, EditorRequired] public Item Item { get; set; } = default!;
+
+    private ItemTime Time => Page.TimeOf(Item.Id);
+
+    // A clock that has just started shows "<1m", not "0m".
+    private string Value
+    {
+        get
+        {
+            var shown = Item.EstimateMinutes is null ? Time.Day : Time.Total;
+            return Time.Running && shown < TimeSpan.FromMinutes(1) ? "<1m" : TimeFormat.Short(shown);
+        }
+    }
+
+    private string Selector => $"[data-time-chip='{Item.Id}']";
+
+    private EstimateState Estimate => TimeMath.Estimate(Item.EstimateMinutes, Time.Total, Item.Status == ItemStatus.Done);
+
+    private string StateClass => string.Join(' ', new[]
+    {
+        Time.Running ? "is-running" : null,
+        Estimate == EstimateState.Over ? "is-over" : null,
+        Estimate == EstimateState.Beaten ? "is-beaten" : null,
+    }.Where(c => c is not null));
+
+    private string Tip
+    {
+        get
+        {
+            var tip = $"Today {TimeFormat.Short(Time.Day)} · Total {TimeFormat.Short(Time.Total)}";
+            return Item.EstimateMinutes is { } estimate ? $"{tip} · Estimate {TimeFormat.Minutes(estimate)}" : tip;
+        }
+    }
+}

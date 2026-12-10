@@ -1,0 +1,69 @@
+/* JSON Validator styles, from the JSON Validator frames in the Penpot design. Loaded by JsonValidatorPage through
+   <HeadContent>; shared components (.btn, .badge, .callout, .panel, .empty, .split, .editor …) are in app.css. */
+
+/* The page fills the content area edge to edge (the mockup's .content.is-flush) without changing the shell. */
+.content:has(> .jv-page) { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.jv-page { display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative; }
+
+.jv-drop-hint { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-subtle); font-size: var(--text-sm); }
+.jv-page .statusbar > span { display: inline-flex; align-items: center; gap: 5px; }
+.jv-page .mono { font-family: var(--font-mono); }
+.jv-page .text-warn { color: var(--warn); }
+
+.jv-work { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: var(--space-3) var(--space-6); overflow: auto; }
+.jv-split { min-height: 0; }
+.jv-main > .jv-editor { flex: 1; }
+.jv-side { flex: 0 0 var(--side-w, 390px) !important; gap: var(--space-3); overflow: auto; }
+
+/* The Monaco editor sits inside the mockup's editor frame (head + foot), so it drops its own border. */
+.jv-editor-body { flex: 1; min-height: 0; position: relative; display: flex; }
+.jv-editor .jv-code { flex: 1; border: 0; border-radius: 0; min-height: 0; }
+
+/* Empty state: over the (empty) editor, so a click anywhere else still lands in the editor. */
+.jv-empty-wrap { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--space-4); background: var(--bg-inset); z-index: 2; }
+.jv-empty { max-width: 640px; width: 100%; background: var(--bg-inset); }
+.jv-empty-hint { font-size: var(--text-sm); display: inline-flex; align-items: center; gap: 6px; }
+.jv-page.is-empty .jv-empty-wrap { pointer-events: none; }
+.jv-page.is-empty .jv-empty { pointer-events: auto; }
+
+/* Drag-and-drop anywhere on the page (jsonValidator.js toggles .is-dragging). */
+.jv-drop-overlay { display: none; position: absolute; inset: 0; z-index: 3; place-items: center; gap: var(--space-2); border: 1.5px dashed var(--accent); border-radius: var(--radius-lg); background: var(--accent-soft); color: var(--accent-text); font-weight: var(--weight-medium); }
+.jv-page.is-dragging .jv-drop-overlay { display: grid; }
+
+/* Result callout */
+.jv-fix-hint { font-size: var(--text-sm); color: var(--fg-muted); margin-top: var(--space-1); }
+.jv-callout-actions { margin-top: var(--space-2); }
+.jv-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: var(--space-2); margin-top: var(--space-2); }
+.jv-stat { background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-2); }
+.jv-stat b { display: block; font-size: var(--text-md); font-family: var(--font-mono); color: var(--fg); }
+.jv-stat span { font-size: var(--text-xs); color: var(--fg-muted); }
+
+/* Problems and schema violations */
+.jv-problem { display: flex; align-items: flex-start; gap: var(--space-2); width: 100%; text-align: left; padding: var(--space-2) var(--space-3); border: 0; border-bottom: 1px solid var(--border); background: transparent; cursor: pointer; color: var(--fg); font: inherit; }
+.jv-problem:last-child { border-bottom: 0; }
+.jv-problem:hover { background: var(--bg-hover); }
+.jv-problem .icon { margin-top: 2px; flex: none; }
+.jv-problem .msg { flex: 1; min-width: 0; }
+.jv-problem .path { display: block; font-family: var(--font-mono); font-size: var(--text-sm); color: var(--accent-text); word-break: break-all; }
+.jv-problem .sub { display: block; font-size: var(--text-sm); color: var(--fg-muted); }
+.jv-problem .loc { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg-subtle); padding-top: 2px; white-space: nowrap; }
+.jv-violations { border-top: 1px solid var(--border); }
+.jv-more { padding: var(--space-2) var(--space-3); font-size: var(--text-sm); color: var(--fg-muted); }
+
+/* Schema source chip, Change… menu, schema editor */
+.jv-schema-source { align-items: center; }
+.jv-schema-editor { height: 168px; flex: none; }
+.jv-menu-wrap { position: relative; }
+.jv-menu { position: absolute; right: 0; top: calc(100% + 4px); min-width: 220px; z-index: 10; display: flex; flex-direction: column; padding: var(--space-1); background: var(--bg-raised); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-pop); }
+.jv-menu button { display: flex; align-items: center; gap: var(--space-2); padding: 6px var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--fg); text-align: left; cursor: pointer; font: inherit; font-size: var(--text-sm); white-space: nowrap; }
+.jv-menu button:hover, .jv-menu button:focus-visible { background: var(--bg-hover); }
+.jv-menu-label { padding: var(--space-2) var(--space-2) 2px; font-size: var(--text-xs); color: var(--fg-subtle); text-transform: uppercase; letter-spacing: 0.05em; }
+
+@media (max-width: 860px) {
+  .jv-work { padding: var(--space-3) var(--space-4) 64px; }
+  .jv-split { flex-direction: column; flex: none; }
+  .jv-split > .pane { flex: none; }
+  .jv-split > .jv-main { height: 380px; }
+  .jv-split > .jv-divider { display: none; }
+  .jv-side { flex: none !important; overflow: visible; margin-top: var(--space-3); }
+}

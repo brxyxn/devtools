@@ -1,0 +1,104 @@
+@* Today: heading with "N of M done", By status / By priority, groups of rows, quick-add in To do, empty state. *@
+@using System.Globalization
+@using DevTools.Core.Tracker
+
+<section data-view="today">
+    <div class="view-head">
+        <h2>@Page.Today.ToString("dddd, d MMMM", CultureInfo.InvariantCulture)</h2>
+        @if (Page.Items.Count > 0)
+        {
+            <span class="badge" id="done-count">@Page.DoneCount of @Page.Items.Count done</span>
+        }
+        @if (Page.TimeTrackingOn && Page.TrackedToday > TimeSpan.Zero)
+        {
+            <span class="muted small" id="tracked-today">@TimeFormat.Short(Page.TrackedToday) tracked</span>
+        }
+        <span class="grow"></span>
+        <div class="seg" role="radiogroup" aria-label="Group by">
+            <button role="radio" aria-checked="@(Page.Grouping == TodayGrouping.ByStatus ? "true" : "false")" class="@(Page.Grouping == TodayGrouping.ByStatus ? "is-on" : null)"
+                    @onclick="() => Page.SetGroupingAsync(TodayGrouping.ByStatus)">By status</button>
+            <button role="radio" aria-checked="@(Page.Grouping == TodayGrouping.ByPriority ? "true" : "false")" class="@(Page.Grouping == TodayGrouping.ByPriority ? "is-on" : null)"
+                    @onclick="() => Page.SetGroupingAsync(TodayGrouping.ByPriority)">By priority</button>
+        </div>
+        @if (Page.AiReady)
+        {
+            <button class="btn btn-sm" @onclick="Page.PlanDayAsync"><Icon Name="sparkles" Class="icon-sm" />Plan my day</button>
+        }
+    </div>
+
+    @if (Page.Items.Count == 0 && !Page.QuickAddOpen)
+    {
+        <div class="empty" id="today-empty">
+            <div class="empty-icon"><Icon Name="tracker" Class="icon-lg" /></div>
+            <h3>Nothing tracked today yet</h3>
+            <p>Type or hold <Keys Chord="_talk" /> and say what you’re working on. Mention ticket keys like <span class="chip">PAY-1423</span> and they become linked tickets.</p>
+            <div class="row-wrap">
+                @if (Page.Pending.Count > 0)
+                {
+                    <button class="btn btn-primary" @onclick="() => Page.ShowTabAsync(TrackerTab.Pending)">
+                        <Icon Name="carry" Class="icon-sm" />Bring in @Page.Pending.Count pending @(Page.Pending.Count == 1 ? "item" : "items")
+                    </button>
+                }
+                @if (Page.AiReady)
+                {
+                    <button class="btn" @onclick="Page.PlanDayAsync"><Icon Name="sparkles" Class="icon-sm" />Plan my day</button>
+                }
+                <button class="btn btn-ghost" @onclick="Page.OpenQuickAdd"><Icon Name="plus" Class="icon-sm" />Add manually</button>
+            </div>
+        </div>
+    }
+    else
+    {
+        @foreach (var group in Page.Groups)
+        {
+            var isDone = group.Status == ItemStatus.Done;
+            var isQuickAddGroup = Page.Grouping == TodayGrouping.ByStatus ? group.Status == ItemStatus.Todo : group.Key == "none";
+            if (group.Items.Count == 0 && !(isQuickAddGroup && Page.QuickAddOpen))
+            {
+                continue;
+            }
+
+            <div class="group" data-group="@group.Key">
+                <div class="group-head">
+                    @if (group.Status is { } status)
+                    {
+                        <span class="st st-mini @StatusClass(status)"></span>
+                    }
+                    @group.Title <span class="count">@group.Items.Count</span>
+                    @if (isDone)
+                    {
+                        <span class="grow"></span>
+                        <button class="btn btn-sm btn-ghost group-toggle" @onclick="Page.ToggleHideDoneAsync">@(Page.HideDone ? "Show" : "Hide")</button>
+                    }
+                </div>
+                @if (!(isDone && Page.HideDone))
+                {
+                    <div class="items">
+                        @foreach (var item in group.Items)
+                        {
+                            <ItemRow @key="item.Id" Item="item" Draggable="true" />
+                        }
+                        @if (isQuickAddGroup && Page.QuickAddOpen)
+                        {
+                            <QuickAddRow />
+                        }
+                    </div>
+                }
+            </div>
+        }
+    }
+</section>
+
+@code {
+    private static readonly KeyChord _talk = new("Alt+M");
+
+    [CascadingParameter] public TrackerPage Page { get; set; } = default!;
+
+    public static string? StatusClass(ItemStatus status) => status switch
+    {
+        ItemStatus.Doing => "doing",
+        ItemStatus.Blocked => "blocked",
+        ItemStatus.Done => "done",
+        _ => null,
+    };
+}

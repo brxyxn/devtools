@@ -1,0 +1,81 @@
+/* JSON Viewer styles, from the JSON Viewer frames in the Penpot design. Loaded by JsonViewerPage through <HeadContent>;
+   shared components (.btn, .badge, .callout, .panel, .empty, .split, .editor, .seg …) are in app.css. */
+
+/* The page fills the content area edge to edge (the mockup's .content.is-flush) without changing the shell. */
+.content:has(> .vw-page) { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.vw-page { display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative; }
+
+.vw-drop-hint { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-subtle); font-size: var(--text-sm); }
+.vw-page .statusbar > span { display: inline-flex; align-items: center; gap: 5px; }
+.vw-page .mono { font-family: var(--font-mono); }
+.vw-page .is-hidden { display: none !important; }
+
+.vw-work { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3) var(--space-6); overflow: auto; position: relative; }
+.vw-split { min-height: 0; }
+.vw-main > .vw-treebox, .vw-main > .vw-raw { flex: 1; }
+.vw-side { flex: 0 0 var(--side-w, 340px) !important; gap: var(--space-3); overflow: auto; }
+
+/* Empty state */
+.vw-empty { margin: auto; max-width: 640px; width: 100%; outline: none; }
+.vw-empty-hint { font-size: var(--text-sm); display: inline-flex; align-items: center; gap: 6px; }
+
+/* Error callout */
+.vw-callout-actions { margin-top: var(--space-2); }
+
+/* Search bar */
+.vw-searchbar { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; flex: none; }
+.vw-searchbar .input-group { flex: 1; min-width: 200px; max-width: 460px; }
+.vw-match-count { font-size: var(--text-sm); color: var(--fg-muted); white-space: nowrap; }
+.vw-step { width: 22px; height: 22px; }
+.vw-idx-note { font-size: var(--text-xs); color: var(--fg-subtle); display: inline-flex; align-items: center; gap: 4px; }
+
+/* Tree */
+.vw-treebox { display: flex; flex-direction: column; min-height: 0; background: var(--bg-inset); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
+.vw-tree { flex: 1; min-height: 0; overflow: auto; padding: var(--space-1) 0; font: 12.5px/var(--leading-code) var(--font-mono); outline: none; }
+.vw-tree:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+.vw-row { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 var(--space-3) 0 calc(var(--d, 0) * 16px + 8px); cursor: pointer; white-space: nowrap; overflow: hidden; }
+.vw-row:hover { background: var(--bg-hover); }
+.vw-row.is-sel { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.vw-tw { width: 16px; height: 16px; flex: none; border: 0; padding: 0; background: transparent; color: var(--fg-subtle); display: grid; place-items: center; cursor: pointer; border-radius: var(--radius-sm); transition: transform var(--dur-fast) var(--ease); }
+.vw-tw:hover { color: var(--fg); background: var(--bg-active); }
+.vw-tw.is-leaf { visibility: hidden; cursor: default; }
+.vw-row.is-closed > .vw-tw { transform: rotate(-90deg); }
+.vw-k { color: var(--syn-key); flex: none; }
+.vw-idx { color: var(--fg-subtle); flex: none; }
+.vw-v { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.vw-esc { color: var(--syn-keyword); }
+.vw-tb { flex: none; font: var(--weight-medium) var(--text-xs)/18px var(--font-sans); padding: 0 6px; border-radius: var(--radius-sm); background: var(--bg-hover); color: var(--fg-muted); }
+.vw-tb.t-obj { background: var(--accent-soft); color: var(--accent-text); }
+.vw-tb.t-arr { background: var(--info-soft); color: var(--info); }
+.vw-sz { margin-left: auto; padding-left: var(--space-3); flex: none; font: var(--text-xs) var(--font-sans); color: var(--fg-subtle); }
+.vw-mc { flex: none; font: var(--text-xs) var(--font-sans); color: var(--warn); }
+.vw-row.is-cur mark { background: var(--match-alt-bg); box-shadow: 0 0 0 1px var(--accent); }
+.vw-building { display: flex; align-items: center; justify-content: center; gap: var(--space-2); flex: 1; color: var(--fg-muted); font-size: var(--text-sm); }
+
+/* Raw editor: Monaco inside the mockup's editor frame (head + foot), so it drops its own border. */
+.vw-editor-body { flex: 1; min-height: 0; position: relative; display: flex; }
+.vw-raw .vw-code { flex: 1; border: 0; border-radius: 0; min-height: 0; }
+.vw-page[data-view="tree"] .vw-raw { min-height: 260px; }
+
+/* Inspector */
+.vw-ins-body { gap: var(--space-3); }
+.vw-ins-label { font-size: var(--text-xs); color: var(--fg-subtle); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 4px; }
+.vw-pathbox { font: var(--text-sm) var(--font-mono); background: var(--bg-inset); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 5px var(--space-2); color: var(--accent-text); word-break: break-all; }
+.vw-path-fmt { margin-top: 6px; }
+.vw-valbox { font: var(--text-sm)/1.5 var(--font-mono); background: var(--bg-inset); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-2); white-space: pre-wrap; word-break: break-all; max-height: 160px; overflow: auto; margin: 0; }
+.vw-type-line { font-size: var(--text-xs); margin-top: 4px; }
+.vw-note { flex: none; }
+
+/* Drag-and-drop anywhere on the page (jsonViewer.js toggles .is-dragging). */
+.vw-drop-overlay { display: none; position: absolute; inset: var(--space-3); z-index: 3; place-items: center; border: 1.5px dashed var(--accent); border-radius: var(--radius-lg); background: var(--accent-soft); color: var(--accent-text); font-weight: var(--weight-medium); }
+.vw-page.is-dragging .vw-drop-overlay { display: grid; }
+
+@media (max-width: 860px) {
+  .vw-work { padding: var(--space-3) var(--space-4) 64px; }
+  .vw-split { flex-direction: column; flex: none; }
+  .vw-split > .pane { flex: none; }
+  .vw-split > .vw-main { height: 420px; }
+  .vw-split > .vw-divider { display: none; }
+  .vw-side { flex: none !important; overflow: visible; margin-top: var(--space-3); }
+  .vw-sz { display: none; }
+}

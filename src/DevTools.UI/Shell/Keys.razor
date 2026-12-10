@@ -1,0 +1,28 @@
+@* <Keys Chord="@chord" /> — renders a shortcut as <kbd> keys for the user's platform: Ctrl+Shift+L or ⌘⇧L.
+   This is the single place that turns "Mod" into Ctrl or ⌘ (fixes "hints always show ⌘" from the old apps). *@
+@inject ShellState Shell
+
+@if (Chord is not null)
+{
+    var alternatives = Chord.Labels(Shell.Platform);
+    for (var i = 0; i < alternatives.Count; i++)
+    {
+        if (i > 0)
+        {
+            <span class="subtle"> / </span>
+        }
+
+        <span class="keys">
+            @foreach (var key in alternatives[i])
+            {
+                <kbd>@key</kbd>
+            }
+        </span>
+    }
+}
+
+@code {
+    // DEV NOTE: [Parameter] marks a component prop. A null Chord renders nothing, so callers can pass an
+    // optional shortcut without an @if around every use.
+    [Parameter] public KeyChord? Chord { get; set; }
+}

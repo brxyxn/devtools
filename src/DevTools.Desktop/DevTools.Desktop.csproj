@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- Desktop launcher: starts the DevTools.Web host in-process on a loopback port and shows it in a native
+       webview window (Photino: WebView2 on Windows, WKWebView on macOS), and installs updates with Velopack.
+       release.yml publishes it self-contained per OS and packs it with `vpk pack`.
+
+       DEV NOTE: it uses the Web SDK even though it is a desktop app, so the build produces the static-asset
+       manifest that MapStaticAssets() needs. All assets, including _framework/blazor.web.js, flow in from the
+       DevTools.Web project reference (do not set RequiresAspNetWebAssets here too: it would add them twice). -->
+  <PropertyGroup>
+    <!-- Release builds are GUI apps (no console window on Windows); Debug keeps the console for logs. -->
+    <OutputType Condition="'$(Configuration)' == 'Release'">WinExe</OutputType>
+    <OutputType Condition="'$(Configuration)' != 'Release'">Exe</OutputType>
+    <AssemblyName>DevTools</AssemblyName>
+    <RootNamespace>DevTools.Desktop</RootNamespace>
+    <!-- The icon embedded in DevTools.exe: Explorer, the taskbar, and the Start menu shortcut Velopack creates.
+         All icons are generated from design/brand/logo-source.png by design/brand/make-icons.py. -->
+    <ApplicationIcon>icons\DevTools.ico</ApplicationIcon>
+    <!-- MacAppTermination calls the Objective-C runtime with source-generated P/Invoke and a function pointer. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Program.cs also gives the .ico to the window (title bar, Alt+Tab). The .icns is not copied: it goes into
+         the macOS bundle through vpk pack's icon option (release.yml). -->
+    <None Update="icons\DevTools.ico" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Photino.NET" />
+    <PackageReference Include="Velopack" />
+    <ProjectReference Include="..\DevTools.Web\DevTools.Web.csproj" />
+  </ItemGroup>
+</Project>

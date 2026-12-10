@@ -1,0 +1,137 @@
+@* Inline editor for one item (E or double-click): title, kind, priority, due time, ticket, tags, blocked note.
+   Enter saves, Esc cancels. *@
+@using System.Globalization
+@using DevTools.Core.Tracker
+@inject TrackerInterop Js
+
+<div class="item item-edit" data-item="@Item.Id" @onkeydown="OnKeyDown">
+    <div class="edit-grid">
+        <input class="input" id="edit-title" aria-label="Title" @bind="_title" @bind:event="oninput" maxlength="@TrackerService.MaxTitleLength" />
+        <Select Id="edit-kind" @bind-Value="_kind" Options="_kinds" AriaLabel="Kind" />
+        <Select Id="edit-priority" @bind-Value="_priority" Options="_priorities" AriaLabel="Priority" />
+        <input class="input mono" type="time" aria-label="Due time today" @bind="_due" />
+        @if (Page.TimeTrackingOn && _kind != ItemKind.Note)
+        {
+            @* v1.15.0: whole-task estimate, same formats as Edit time; empty = none. *@
+            <input class="input mono" id="edit-estimate" aria-label="Estimate" placeholder="Estimate" @bind="_estimate" />
+        }
+        <input class="input mono" aria-label="Ticket key" placeholder="PAY-1423" @bind="_ticket" />
+        <input class="input" aria-label="Tags" placeholder="tags, comma separated" @bind="_tags" />
+        @if (Item.Status == ItemStatus.Blocked)
+        {
+            <input class="input full" aria-label="Blocked because" placeholder="Blocked because…" @bind="_blocked" />
+        }
+        <input class="input full" aria-label="Details" placeholder="Details" @bind="_details" />
+    </div>
+    <div class="row edit-actions">
+        @if (_error is not null)
+        {
+            <span class="field-error">@_error</span>
+        }
+        <span class="grow"></span>
+        <button class="btn btn-sm btn-ghost" @onclick="Page.CancelEdit">Cancel <Keys Chord="_esc" /></button>
+        <button class="btn btn-sm btn-primary" id="edit-save" @onclick="SaveAsync">Save <Keys Chord="_enter" /></button>
+    </div>
+</div>
+
+@code {
+    private static readonly KeyChord _esc = new("Escape");
+    private static readonly KeyChord _enter = new("Enter");
+    private static readonly SelectOption<ItemKind>[] _kinds = [new(ItemKind.Task, "Task"), new(ItemKind.Ticket, "Ticket"), new(ItemKind.Note, "Note")];
+    private static readonly SelectOption<int>[] _priorities = [new(0, "No priority"), new(1, "P1"), new(2, "P2"), new(3, "P3")];
+
+    [CascadingParameter] public TrackerPage Page { get; set; } = default!;
+
+    [Parameter, EditorRequired] public Item Item { get; set; } = default!;
+
+    private string _title = "";
+    private ItemKind _kind;
+    private int _priority;
+    private TimeOnly? _due;
+    private string? _ticket;
+    private string? _tags;
+    private string? _blocked;
+    private string? _details;
+    private string? _estimate;
+    private string? _error;
+
+    protected override void OnInitialized()
+    {
+        _title = Item.Title;
+        _kind = Item.Kind;
+        _priority = Item.Priority ?? 0;
+        _due = Item.DueUtc is { } due ? TimeOnly.FromDateTime(TrackerDays.ToLocal(due, Page.Clock)) : null;
+        _ticket = Item.TicketKey;
+        _tags = string.Join(", ", Item.Tags);
+        _blocked = Item.BlockedNote;
+        _details = Item.Details;
+        _estimate = Item.EstimateMinutes is { } e ? TimeFormat.Minutes(e) : null;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await Js.FocusAsync("#edit-title");
+        }
+    }
+
+    private async Task OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+        {
+            Page.CancelEdit();
+        }
+        else if (e.Key == "Enter" && !e.ShiftKey)
+        {
+            await SaveAsync();
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        var ticket = _ticket?.Trim().ToUpperInvariant() ?? "";
+        if (ticket.Length > 0 && !TicketKeys.IsKey(ticket))
+        {
+            _error = "A ticket key looks like PAY-1423.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_title))
+        {
+            _error = "A title is required.";
+            return;
+        }
+
+        // Empty clears the estimate (0); the field only exists while time tracking is on, otherwise leave it alone.
+        int? estimate = null;
+        if (Page.TimeTrackingOn && _kind != ItemKind.Note)
+        {
+            if (string.IsNullOrWhiteSpace(_estimate))
+            {
+                estimate = 0;
+            }
+            else if (TimeFormat.TryParse(_estimate, out var minutes) && minutes is > 0 and <= TimeMath.MaxEstimateMinutes)
+            {
+                estimate = minutes;
+            }
+            else
+            {
+                _error = $"Estimate: {TimeFormat.ParseHint}.";
+                return;
+            }
+        }
+
+        await Page.SaveEditAsync(Item, new ItemPatch(
+            Title: _title,
+            Kind: _kind,
+            Details: _details ?? "",
+            BlockedNote: _blocked ?? "",
+            Priority: _priority,
+            DueUtc: _due is { } time ? TrackerDays.ToUtc(Item.Day, time, Page.Clock) : null,
+            ClearDue: _due is null,
+            TicketKey: ticket,
+            Tags: (_tags ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries),
+            EstimateMinutes: estimate));
+    }
+}

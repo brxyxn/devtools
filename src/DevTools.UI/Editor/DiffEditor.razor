@@ -1,0 +1,286 @@
+@* A Monaco diff editor with the same keymap, theme and font size as CodeEditor. Both sides are editable unless ReadOnly
+   is set; each side reports its edits through its own callback.
+
+       <DiffEditor @bind-Original="_left" @bind-Modified="_right" Language="json" Class="my-diff" />
+
+   With ComputeDiff set, the diff shown is the one .NET returns (DevTools.Core TextDiff), not Monaco's own: the Diff
+   Viewer (v1.8.0) uses that so the view, its counter, stats and patch agree, and so Ignore case / line endings work.
+   Read once, at creation. *@
+@using DevTools.Core.Diff
+@implements IAsyncDisposable
+@inject EditorInterop Interop
+@inject ShellState Shell
+
+<div class="code-editor @Class" style="@Style" @ref="_host"></div>
+
+@code {
+    [Parameter] public string? Original { get; set; }
+
+    [Parameter] public EventCallback<string> OriginalChanged { get; set; }
+
+    [Parameter] public string? Modified { get; set; }
+
+    [Parameter] public EventCallback<string> ModifiedChanged { get; set; }
+
+    [Parameter] public string Language { get; set; } = "plaintext";
+
+    [Parameter] public bool ReadOnly { get; set; }
+
+    /// <summary>False shows one inline diff. Windows narrower than 860 px switch to inline on their own.</summary>
+    [Parameter] public bool SideBySide { get; set; } = true;
+
+    /// <summary>Collapse unchanged regions to "N hidden lines", keeping <see cref="ContextLines"/> around each change.</summary>
+    [Parameter] public bool HideUnchanged { get; set; }
+
+    [Parameter] public int ContextLines { get; set; } = 3;
+
+    [Parameter] public int? FontSize { get; set; }
+
+    /// <summary>
+    /// Returns the diff of the texts the editor holds now and the current change (accent bar on both sides, or -1).
+    /// Null answers nothing: a newer request follows. Null keeps Monaco's own diff.
+    /// </summary>
+    [Parameter] public Func<Task<DiffAnswer?>>? ComputeDiff { get; set; }
+
+    [Parameter] public IReadOnlyList<EditorMarker>? OriginalMarkers { get; set; }
+
+    [Parameter] public IReadOnlyList<EditorMarker>? ModifiedMarkers { get; set; }
+
+    /// <summary>The caret moved on one side (1-based). Throttled; only sent when set. Read once, at creation.</summary>
+    [Parameter] public EventCallback<DiffCursor> CursorChanged { get; set; }
+
+    /// <summary>A » / « gutter button applied a change (index, true when copied to the right side).</summary>
+    [Parameter] public EventCallback<(int Index, bool ToRight)> ChangeApplied { get; set; }
+
+    /// <summary>Pause after the last keystroke before a side reports its text (default 300 ms). Read once, at creation.</summary>
+    [Parameter] public int? DebounceMs { get; set; }
+
+    [Parameter] public string? Class { get; set; }
+
+    [Parameter] public string? Style { get; set; }
+
+    private readonly EditorText _original = new();
+    private readonly EditorText _modified = new();
+    private ElementReference _host;
+    private DotNetObjectReference<EditorCallbacks>? _callbacks;
+    private DiffEditorIds? _ids;
+    private bool _disposed;
+
+    private string _language = "";
+    private bool _readOnly;
+    private int _fontSize;
+    private bool _sideBySide;
+    private bool _hideUnchanged;
+    private IReadOnlyList<EditorMarker> _originalMarkers = [];
+    private IReadOnlyList<EditorMarker> _modifiedMarkers = [];
+
+    private int EffectiveFontSize => FontSize ?? Shell.EditorFontSize;
+
+    protected override void OnInitialized() => Shell.Changed += OnShellChanged;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        _callbacks = DotNetObjectReference.Create(new EditorCallbacks(OnEditorChangedAsync, OnCursorChangedAsync,
+            onDiffRequested: OnDiffRequestedAsync, onDiffApplied: OnDiffAppliedAsync));
+        (_language, _readOnly, _fontSize, _sideBySide, _hideUnchanged) = (Language, ReadOnly, EffectiveFontSize, SideBySide, HideUnchanged);
+        _ids = await Interop.CreateDiffAsync(_host, _callbacks, Shell.Platform,
+            _original.Start(Original), _modified.Start(Modified), _language, _readOnly, _fontSize, _sideBySide,
+            customDiff: ComputeDiff is not null, hideUnchanged: _hideUnchanged, contextLines: ContextLines,
+            reportCursor: CursorChanged.HasDelegate, debounceMs: DebounceMs);
+        if (_disposed && _ids is { } created)
+        {
+            await Interop.DisposeDiffAsync(created.Id);
+            return;
+        }
+
+        await SyncAsync();
+    }
+
+    protected override Task OnParametersSetAsync() => SyncAsync();
+
+    /// <summary>Marks change <paramref name="index"/> as current and scrolls both sides to it.</summary>
+    public Task RevealChangeAsync(int index) => _ids is { } ids ? Interop.RevealDiffChangeAsync(ids.Id, index) : Task.CompletedTask;
+
+    /// <summary>Scrolls both sides to 1-based lines and puts the caret on the right side.</summary>
+    public Task RevealLinesAsync(int leftLine, int rightLine) =>
+        _ids is { } ids ? Interop.RevealDiffLinesAsync(ids.Id, leftLine, rightLine) : Task.CompletedTask;
+
+    /// <summary>
+    /// Copies change <paramref name="index"/> of <paramref name="result"/> (the diff of the texts the editor holds now)
+    /// to the other side as one edit there (Ctrl/⌘+Z undoes it).
+    /// </summary>
+    public async Task<bool> ApplyChangeAsync(DiffResult result, int index, bool toRight)
+    {
+        if (_ids is not { } ids || index < 0 || index >= result.Blocks.Count)
+        {
+            return false;
+        }
+
+        var b = result.Blocks[index];
+        return await Interop.ApplyDiffChangeAsync(ids.Id, index, toRight, [b.LeftStart + 1, b.LeftCount, b.RightStart + 1, b.RightCount]);
+    }
+
+    /// <summary>Focuses "left", "right" or the "other" side.</summary>
+    public Task FocusSideAsync(string side) => _ids is { } ids ? Interop.FocusDiffSideAsync(ids.Id, side) : Task.CompletedTask;
+
+    /// <summary>The editor's own Undo on one side.</summary>
+    public Task UndoAsync(bool right) => _ids is { } ids ? Interop.UndoAsync(right ? ids.ModifiedId : ids.OriginalId) : Task.CompletedTask;
+
+    /// <summary>Asks for the diff again: something it depends on changed in .NET (an ignore option), not the texts.</summary>
+    public Task RefreshDiffAsync() => _ids is { } ids ? Interop.RefreshDiffAsync(ids.Id) : Task.CompletedTask;
+
+    /// <summary>Reports edits still inside the debounce on both sides (through the Changed callbacks) before an action.</summary>
+    public async Task FlushAsync()
+    {
+        if (_ids is not { } ids)
+        {
+            return;
+        }
+
+        foreach (var (editorId, text, callback) in new[] { (ids.OriginalId, _original, OriginalChanged), (ids.ModifiedId, _modified, ModifiedChanged) })
+        {
+            if (await Interop.TakePendingAsync(editorId))
+            {
+                var value = await Interop.ReadValueAsync(editorId);
+                text.FromEditor(value);
+                await callback.InvokeAsync(value);
+            }
+        }
+    }
+
+    private async Task SyncAsync()
+    {
+        if (_ids is not { } ids || _disposed)
+        {
+            return;
+        }
+
+        var replacedLeft = false;
+        if (_original.Push(Original) is { } original)
+        {
+            await Interop.SetValueAsync(ids.OriginalId, original);
+            replacedLeft = true;
+        }
+
+        var replacedRight = false;
+        if (_modified.Push(Modified) is { } modified)
+        {
+            await Interop.SetValueAsync(ids.ModifiedId, modified);
+            replacedRight = true;
+        }
+
+        var language = Language != _language ? Language : null;
+        bool? readOnly = ReadOnly != _readOnly ? ReadOnly : null;
+        int? fontSize = EffectiveFontSize != _fontSize ? EffectiveFontSize : null;
+        bool? sideBySide = SideBySide != _sideBySide ? SideBySide : null;
+        bool? hideUnchanged = HideUnchanged != _hideUnchanged ? HideUnchanged : null;
+        if (language is not null || readOnly is not null || fontSize is not null || sideBySide is not null || hideUnchanged is not null)
+        {
+            (_language, _readOnly, _fontSize, _sideBySide, _hideUnchanged) = (Language, ReadOnly, EffectiveFontSize, SideBySide, HideUnchanged);
+            await Interop.UpdateDiffAsync(ids.Id, language, readOnly, fontSize, sideBySide, hideUnchanged, ContextLines);
+        }
+
+        // Markers die with a full-text replace from .NET; send them again then (see CodeEditor).
+        var left = OriginalMarkers ?? [];
+        if (!left.SequenceEqual(_originalMarkers) || (replacedLeft && left.Count > 0))
+        {
+            _originalMarkers = left;
+            await Interop.SetMarkersAsync(ids.OriginalId, left);
+        }
+
+        var right = ModifiedMarkers ?? [];
+        if (!right.SequenceEqual(_modifiedMarkers) || (replacedRight && right.Count > 0))
+        {
+            _modifiedMarkers = right;
+            await Interop.SetMarkersAsync(ids.ModifiedId, right);
+        }
+    }
+
+    private void OnShellChanged()
+    {
+        if (FontSize is null && Shell.EditorFontSize != _fontSize)
+        {
+            _ = InvokeAsync(SyncAsync);
+        }
+    }
+
+    private async Task OnEditorChangedAsync(int editorId, string? value)
+    {
+        if (_ids is not { } ids)
+        {
+            return;
+        }
+
+        var (text, callback) = editorId == ids.OriginalId ? (_original, OriginalChanged)
+            : editorId == ids.ModifiedId ? (_modified, ModifiedChanged)
+            : (null, default);
+        if (text is null)
+        {
+            return;
+        }
+
+        value ??= await Interop.ReadValueAsync(editorId);
+        text.FromEditor(value);
+        await callback.InvokeAsync(value);
+    }
+
+    private Task OnCursorChangedAsync(int editorId, int line, int column)
+    {
+        if (_ids is not { } ids || (editorId != ids.OriginalId && editorId != ids.ModifiedId))
+        {
+            return Task.CompletedTask;
+        }
+
+        return CursorChanged.InvokeAsync(new DiffCursor(editorId == ids.OriginalId ? DiffSide.Left : DiffSide.Right, line, column));
+    }
+
+    private async Task OnDiffRequestedAsync(int diffId, int request)
+    {
+        if (_ids is not { } ids || ids.Id != diffId || ComputeDiff is null || _disposed)
+        {
+            return;
+        }
+
+        if (await ComputeDiff() is { } answer && !_disposed)
+        {
+            await Interop.SetDiffAsync(ids.Id, DiffPayload.From(request, answer.Result, answer.Current));
+        }
+    }
+
+    private Task OnDiffAppliedAsync(int diffId, int index, bool toRight) =>
+        _ids is { } ids && ids.Id == diffId ? ChangeApplied.InvokeAsync((index, toRight)) : Task.CompletedTask;
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        Shell.Changed -= OnShellChanged;
+        try
+        {
+            if (_ids is { } ids)
+            {
+                foreach (var (editorId, callback) in new[] { (ids.OriginalId, OriginalChanged), (ids.ModifiedId, ModifiedChanged) })
+                {
+                    if (await Interop.TakePendingAsync(editorId))
+                    {
+                        await callback.InvokeAsync(await Interop.ReadValueAsync(editorId));
+                    }
+                }
+
+                await Interop.DisposeDiffAsync(ids.Id);
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            // The tab closed: the browser editors are gone with it.
+        }
+        finally
+        {
+            _callbacks?.Dispose();
+        }
+    }
+}

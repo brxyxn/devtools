@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Pure logic: no UI, no I/O. Everything here is unit-testable.
+       TargetFramework, Nullable etc. come from ../../Directory.Build.props.
+       Package references are allowed only for pure libraries (no I/O of their own); see ARCHITECTURE.md. -->
+  <ItemGroup>
+    <!-- JSON Schema checks for the JSON Validator (v1.1.0). -->
+    <PackageReference Include="JsonSchema.Net" />
+  </ItemGroup>
+</Project>

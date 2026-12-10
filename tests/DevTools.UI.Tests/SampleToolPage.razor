@@ -1,0 +1,15 @@
+@* A page for SampleTool, used by the shell tests: registers the tool's action with a handler, like real tool
+   pages will. Lives in the test assembly, so the app's router never sees it. *@
+@inject SampleTool Tool
+
+<ShellPage Tool="Tool" Actions="_actions" HasEditor="true" />
+<p id="runs">Runs: @Runs</p>
+
+@code {
+    public int Runs { get; private set; }
+
+    private IReadOnlyList<PageAction> _actions = [];
+
+    protected override void OnInitialized() =>
+        _actions = [new PageAction(Tool.Actions[0], EventCallback.Factory.Create(this, () => Runs++))];
+}

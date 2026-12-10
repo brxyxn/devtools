@@ -1,0 +1,218 @@
+@* <Combobox Value="@model" ValueChanged="SaveAsync" Options="@models" /> — a text field with a themed suggestion list.
+   Any text can be typed; the list only suggests. It replaces <input list> + <datalist>, whose popup the browser
+   draws itself, so the app's colours, font and radius never reach it.
+   Focus, click or the chevron opens the full list; typing filters it. ↑/↓ move, Enter picks the highlighted row
+   (or keeps the typed text when no row is highlighted), Esc closes, Tab or a click elsewhere keeps the typed text.
+   With no options it is a plain text field: no chevron and no list.
+   shell.js leaves Esc and ↑/↓ alone inside an open .combo, so they reach the handlers here.
+
+   DEV NOTE: [Parameter] properties are a component's props. Value + ValueChanged is Blazor's controlled-input
+   pair, React's value + onChange: the parent owns the value, this component reports changes. The naming makes
+   `@bind-Value="x"` work too. EventCallback<T> is the typed callback prop; invoking it also re-renders the parent. *@
+
+<div class="combo @(_open ? "is-open" : null) @(Options.Count > 0 ? "has-options" : null) @Class">
+    <input @ref="_input" id="@Id" class="@InputClass" value="@_text" placeholder="@Placeholder"
+           role="combobox" aria-expanded="@(_open ? "true" : "false")" aria-controls="@ListId" aria-autocomplete="list"
+           aria-activedescendant="@(_open && _active >= 0 ? OptionId(_active) : null)"
+           autocomplete="off" spellcheck="false"
+           @oninput="OnInput" @onfocus="Open" @onclick="Open" @onkeydown="OnKeyDownAsync" @onblur="CommitAsync" />
+    @* DEV NOTE: preventDefault on mousedown keeps focus in the input, so clicking the chevron or a row does not fire
+       the input's blur (which would commit and close) before the click lands. React: onMouseDown={e => e.preventDefault()}. *@
+    @if (Options.Count > 0)
+    {
+        <button class="combo-toggle" type="button" tabindex="-1" aria-label="Show suggestions"
+                @onmousedown:preventDefault @onclick="ToggleAsync">
+            <Icon Name="chevron-down" Class="icon-sm" />
+        </button>
+    }
+    @if (_open)
+    {
+        var visible = Visible();
+        <div class="combo-list" id="@ListId" role="listbox">
+            @if (visible.Count == 0)
+            {
+                <div class="combo-empty">No match — press Enter to use “@_text.Trim()”</div>
+            }
+            @for (var i = 0; i < visible.Count; i++)
+            {
+                // Copy the loop variable before the lambda captures it (see the DEV NOTE in CommandPalette.razor).
+                var index = i;
+                var option = visible[i];
+                var current = option == Value;
+                <div class="combo-option @(index == _active ? "is-sel" : null)" id="@OptionId(index)" role="option"
+                     aria-selected="@(current ? "true" : "false")"
+                     @onmousedown:preventDefault @onmouseenter="() => _active = index" @onclick="() => PickAsync(option)">
+                    <span class="label">
+                        @foreach (var run in CommandSearch.Highlight(option, _filtering ? _text : null))
+                        {
+                            if (run.IsMatch)
+                            {
+                                <mark>@run.Text</mark>
+                            }
+                            else
+                            {
+                                <text>@run.Text</text>
+                            }
+                        }
+                    </span>
+                    @if (current)
+                    {
+                        <Icon Name="check" Class="icon-sm" />
+                    }
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private static int _nextId;
+
+    private ElementReference _input;
+    private readonly string _autoId = $"combo-{Interlocked.Increment(ref _nextId)}";
+    private string _text = "";
+    private bool _open;
+    private bool _focused;
+    private bool _filtering; // false right after opening: show every option, not only the ones matching the current value
+    private int _active = -1;
+
+    [Parameter] public string Value { get; set; } = "";
+
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+
+    [Parameter] public IReadOnlyList<string> Options { get; set; } = [];
+
+    [Parameter] public string? Placeholder { get; set; }
+
+    [Parameter] public string? Id { get; set; }
+
+    /// <summary>Classes for the wrapper, e.g. "grow" inside a flex row.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    [Parameter] public string InputClass { get; set; } = "input mono";
+
+    private string ListId => $"{Id ?? _autoId}-list";
+
+    private string OptionId(int index) => $"{Id ?? _autoId}-opt-{index}";
+
+    // DEV NOTE: OnParametersSet runs whenever the parent re-renders with new props (a useEffect on the props).
+    // While the user is typing, their text wins over the saved value.
+    protected override void OnParametersSet()
+    {
+        if (!_focused)
+        {
+            _text = Value;
+        }
+
+        if (Options.Count == 0)
+        {
+            Close(); // the list went away (e.g. the key was removed)
+        }
+    }
+
+    private List<string> Visible() =>
+        _filtering ? Options.Where(o => CommandSearch.Matches(o, _text)).ToList() : [.. Options];
+
+    private void Open()
+    {
+        _focused = true;
+        if (_open || Options.Count == 0)
+        {
+            return;
+        }
+
+        _open = true;
+        _filtering = false;
+        _active = IndexOf(Value);
+    }
+
+    private void Close()
+    {
+        _open = false;
+        _active = -1;
+    }
+
+    private int IndexOf(string option)
+    {
+        for (var i = 0; i < Options.Count; i++)
+        {
+            if (Options[i] == option)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private void OnInput(ChangeEventArgs e)
+    {
+        _text = e.Value?.ToString() ?? "";
+        _open = Options.Count > 0;
+        _filtering = true;
+        // Nothing highlighted: Enter keeps exactly what was typed, so "llama3" is not swapped for "llama3.1:8b".
+        _active = -1;
+    }
+
+    private async Task OnKeyDownAsync(KeyboardEventArgs e)
+    {
+        var count = _open ? Visible().Count : 0;
+        switch (e.Key)
+        {
+            case "ArrowDown" when !_open:
+                Open();
+                break;
+            case "ArrowDown":
+                _active = count == 0 ? -1 : Math.Min(_active + 1, count - 1);
+                break;
+            case "ArrowUp" when _open:
+                _active = Math.Max(_active - 1, count == 0 ? -1 : 0);
+                break;
+            case "Enter" when _open && _active >= 0 && _active < count:
+                await PickAsync(Visible()[_active]);
+                break;
+            case "Enter":
+                Close();
+                await SaveAsync(_text);
+                break;
+            case "Escape":
+                Close();
+                break;
+        }
+    }
+
+    private async Task ToggleAsync()
+    {
+        if (_open)
+        {
+            Close();
+            return;
+        }
+
+        Open();
+        await _input.FocusAsync();
+    }
+
+    private async Task PickAsync(string option)
+    {
+        _text = option;
+        Close();
+        await SaveAsync(option);
+    }
+
+    private async Task CommitAsync()
+    {
+        _focused = false;
+        Close();
+        await SaveAsync(_text);
+    }
+
+    private async Task SaveAsync(string text)
+    {
+        _text = text.Trim();
+        if (_text != Value)
+        {
+            await ValueChanged.InvokeAsync(_text);
+        }
+    }
+}

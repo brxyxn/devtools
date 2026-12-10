@@ -1,0 +1,258 @@
+@* Settings drawer (Mod+,). Every change saves immediately. Section ids (set-ai, set-updates, …) are the anchors
+   that palette actions such as "Settings: AI providers" scroll to.
+   The AI providers, Voice, Ticket links and Time tracking (v1.15.0) sections are the Daily Tracker's components
+   (Tools/Tracker/Settings). *@
+@inherits ShellComponentBase
+@inject ShellCommands Commands
+@inject ShellInterop Js
+@inject AppInfo App
+@inject IDatabaseMaintenance Data
+@inject ToastService Toasts
+@inject IUpdateService Updates
+@inject ISettingsStore Settings
+@using System.Globalization
+@using DevTools.Core.Storage
+@using DevTools.UI.Tools.Tracker
+
+<div class="drawer-wrap" @onclick="Shell.CloseAll">
+    <div class="drawer" role="dialog" aria-label="Settings" @onclick:stopPropagation>
+        <div class="drawer-head">
+            <Icon Name="settings" />
+            <h2>Settings</h2>
+            <span class="subtle hide-narrow">Saved automatically</span>
+            <button class="icon-btn" aria-label="Close" @ref="_closeButton" @onclick="Shell.CloseAll"><Icon Name="x" /></button>
+        </div>
+        <div class="drawer-body">
+            <section class="settings-section" id="set-appearance">
+                <h3>Appearance</h3>
+                <p>Dark is the default. System follows your OS.</p>
+                <div class="row-wrap">
+                    <div class="seg" role="radiogroup" aria-label="Theme">
+                        @foreach (var (preference, label) in _themes)
+                        {
+                            <button role="radio" aria-checked="@(Shell.ThemePreference == preference ? "true" : "false")"
+                                    class="@(Shell.ThemePreference == preference ? "is-on" : null)"
+                                    @onclick="() => Commands.SetThemeAsync(preference)">@label</button>
+                        }
+                    </div>
+                    <span class="grow"></span>
+                    <div class="field field-inline">
+                        <span class="field-label">Editor font size</span>
+                        <Select Id="font-size" Value="Shell.EditorFontSize" ValueChanged="(int size) => Commands.SetEditorFontSizeAsync(size)"
+                                Options="_fontSizes" AriaLabel="Editor font size" />
+                    </div>
+                </div>
+            </section>
+
+            <section class="settings-section" id="set-ai">
+                <h3>AI providers</h3>
+                <p>Used by the Daily Tracker. Keys are encrypted on this device and only sent to the provider you choose.</p>
+                <AiProviderSettings />
+            </section>
+
+            <section class="settings-section" id="set-voice">
+                <h3>Voice</h3>
+                <p>Speech is transcribed locally with Whisper — audio never leaves this machine.</p>
+                <VoiceSettings />
+            </section>
+
+            <section class="settings-section" id="set-tickets">
+                <h3>Ticket links</h3>
+                <p>Ticket keys such as PAY-1423 become links. Give each key prefix its URL; use * for every other prefix.</p>
+                <TicketTemplateSettings />
+            </section>
+
+            <section class="settings-section" id="set-time">
+                <h3>Time tracking</h3>
+                <p>Counts while a task or ticket is Doing. Blocked and To do pause it, Done stops it. Keeps counting while DevTools is closed.</p>
+                <TimeTrackingSettings />
+            </section>
+
+            <section class="settings-section" id="set-updates">
+                <h3>Updates</h3>
+                <p>@UpdatesIntro</p>
+                <div class="card row-wrap">
+                    <div class="grow">
+                        <div><b>DevTools @App.Version</b> <span class="badge">@ChannelLabel</span></div>
+                        <div class="muted small @(UpdateState.Status is UpdateStatus.Ready or UpdateStatus.Available ? "text-accent" : null)" id="update-status" role="status">@UpdateStatusText</div>
+                    </div>
+                    @if (UpdateState.Status is UpdateStatus.Ready or UpdateStatus.Available)
+                    {
+                        <WhatsNewLink />
+                    }
+                    @if (UpdateState.Status == UpdateStatus.Ready && Updates.CanRestartToUpdate)
+                    {
+                        <button class="btn btn-primary" @onclick="Updates.RestartToUpdate"><Icon Name="refresh" Class="icon-sm" />Restart to update</button>
+                    }
+                    else
+                    {
+                        <button class="btn" id="check-updates" disabled="@UpdateBusy" @onclick="CheckForUpdates"><Icon Name="refresh" Class="icon-sm" />Check for updates</button>
+                    }
+                </div>
+                <label class="switch settings-note">
+                    <input type="checkbox" id="check-at-launch" checked="@_checkAtLaunch" @onchange="OnCheckAtLaunchChanged" />
+                    Check automatically at launch
+                </label>
+            </section>
+
+            <section class="settings-section" id="set-data">
+                <h3>Data</h3>
+                <p>Everything lives in one local SQLite file. A backup is taken before each upgrade.</p>
+                <div class="input-group mono small">
+                    <Icon Name="database" Class="icon-sm" />
+                    <input readonly value="@App.DatabasePath" aria-label="Database path" />
+                </div>
+                <div class="row-wrap settings-note">
+                    @* Opening a folder runs on the server, which is only the user's own machine in the desktop app. *@
+                    @if (App.Channel == AppChannel.Desktop)
+                    {
+                        <button class="btn btn-sm" @onclick="OpenFolder"><Icon Name="folder" Class="icon-sm" />Open folder</button>
+                    }
+                    <button class="btn btn-sm" id="backup-now" disabled="@_backingUp" @onclick="BackUpAsync"><Icon Name="save" Class="icon-sm" />Back up now</button>
+                    <span class="subtle small" id="data-status">@DataStatusText</span>
+                </div>
+            </section>
+        </div>
+    </div>
+</div>
+
+@code {
+    // DEV NOTE: an array of tuples — `(ThemePreference, string)[]` — is a quick list of pairs without declaring a
+    // type, like `[ThemePreference, string][]` in TS. The foreach above deconstructs each pair into two variables.
+    private static readonly (ThemePreference Preference, string Label)[] _themes =
+        [(ThemePreference.Dark, "Dark"), (ThemePreference.Light, "Light"), (ThemePreference.System, "System")];
+
+    private static readonly SelectOption<int>[] _fontSizes = [.. new[] { 12, 13, 14, 15, 16 }.Select(size => new SelectOption<int>(size, $"{size}"))];
+
+    private ElementReference _closeButton;
+    private DatabaseStatus? _data;
+    private bool _backingUp;
+
+    private string DataStatusText => _data is null
+        ? ""
+        : $"{FormatSize(_data.SizeBytes)} · " + (_data.LastBackupUtc is { } last
+            ? $"last backup {last.ToLocalTime().ToString("d MMM yyyy HH:mm", CultureInfo.InvariantCulture)}"
+            : "no backups yet");
+
+    private bool _checkAtLaunch = true;
+
+    private UpdateState UpdateState => Updates.State;
+
+    private bool UpdateBusy => UpdateState.Status is UpdateStatus.Checking or UpdateStatus.Downloading;
+
+    private string UpdatesIntro => App.Channel switch
+    {
+        AppChannel.Desktop => "Checks GitHub Releases quietly at launch, downloads in the background, installs on restart.",
+        AppChannel.Docker => $"A new version is a new image: docker pull {ReleaseFeed.Image}:latest.",
+        _ => "Update by pulling the new source; DevTools tells you when a release is out.",
+    };
+
+    private string UpdateStatusText => UpdateState switch
+    {
+        { Status: UpdateStatus.Checking } => "Checking GitHub Releases…",
+        { Status: UpdateStatus.Downloading } s => $"Downloading {s.NewVersion}… {s.Progress}%",
+        { Status: UpdateStatus.Ready } s => $"Version {s.NewVersion} is downloaded — restart to apply.",
+        { Status: UpdateStatus.Available } s => $"Version {s.NewVersion} is available.",
+        { Status: UpdateStatus.UpToDate } s => $"Last checked {FormatWhen(s.LastCheckedUtc)} — you’re up to date.",
+        { Status: UpdateStatus.Failed or UpdateStatus.Unsupported, Message: { } message } => message,
+        { LastCheckedUtc: { } last } => $"Last checked {FormatWhen(last)}.",
+        _ => "Not checked yet.",
+    };
+
+    // DEV NOTE: OnInitializedAsync runs once before the first render (React: a useEffect with [] deps, except the
+    // first render waits for it while prerendering and re-renders when it finishes in interactive mode).
+    protected override async Task OnInitializedAsync()
+    {
+        Updates.Changed += OnUpdatesChanged;
+        _data = await Data.GetStatusAsync();
+        await Updates.LoadAsync();
+        _checkAtLaunch = await Settings.GetAsync(SettingKeys.UpdatesCheckAtLaunch, true);
+    }
+
+    private void OnUpdatesChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public override void Dispose()
+    {
+        Updates.Changed -= OnUpdatesChanged;
+        base.Dispose();
+    }
+
+    // CheckAsync reports failures through Updates.State (shown above), so it never throws here.
+    private Task CheckForUpdates() => Updates.CheckAsync();
+
+    private async Task OnCheckAtLaunchChanged(ChangeEventArgs e)
+    {
+        _checkAtLaunch = e.Value is true;
+        await Settings.SetAsync(SettingKeys.UpdatesCheckAtLaunch, _checkAtLaunch);
+    }
+
+    // "today at 08:12" or "1 Dec 2026 08:12", in the machine's local time.
+    private static string FormatWhen(DateTime? utc)
+    {
+        if (utc is not { } value)
+        {
+            return "never";
+        }
+
+        var local = DateTime.SpecifyKind(value, DateTimeKind.Utc).ToLocalTime();
+        return local.Date == DateTime.Now.Date
+            ? "today at " + local.ToString("HH:mm", CultureInfo.InvariantCulture)
+            : local.ToString("d MMM yyyy HH:mm", CultureInfo.InvariantCulture);
+    }
+
+    private async Task BackUpAsync()
+    {
+        _backingUp = true;
+        try
+        {
+            var backup = await Data.BackUpAsync();
+            Toasts.Show($"Backed up to {Path.GetFileName(backup.Path)}", "save");
+            _data = await Data.GetStatusAsync();
+        }
+        // DEV NOTE: an exception escaping an event handler ends the user's circuit (the tab shows the error bar and
+        // must reload). A failed backup (disk full, locked file, SQLite error) should only show a toast.
+        catch (Exception ex)
+        {
+            Toasts.Show($"Backup failed: {ex.Message}", "alert-circle");
+        }
+        finally
+        {
+            _backingUp = false;
+        }
+    }
+
+    private void OpenFolder() => Data.OpenFolder();
+
+    private static string FormatSize(long bytes) => bytes switch
+    {
+        < 1024 => $"{bytes} B",
+        < 1024 * 1024 => (bytes / 1024.0).ToString("0.#", CultureInfo.InvariantCulture) + " KB",
+        _ => (bytes / (1024.0 * 1024)).ToString("0.#", CultureInfo.InvariantCulture) + " MB",
+    };
+
+    private string ChannelLabel => App.Channel switch
+    {
+        AppChannel.Desktop => $"desktop · {App.Platform}",
+        AppChannel.Docker => "Docker",
+        _ => $"web · {App.Platform}",
+    };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        if (Shell.SettingsSection is { } section)
+        {
+            await Js.ScrollIntoViewAsync($"set-{section}");
+        }
+        else
+        {
+            // Keyboard users land inside the drawer instead of behind it.
+            await _closeButton.FocusAsync();
+        }
+    }
+
+}

@@ -1,0 +1,102 @@
+/* Regex Checker styles, from the Regex Checker frames in the Penpot design. Loaded by RegexCheckerPage through <HeadContent>;
+   shared components (.btn, .badge, .callout, .panel, .table, .empty, .split, .editor, .chip …) are in app.css. */
+
+/* The page fills the content area edge to edge (the mockup's .content.is-flush) without changing the shell. */
+.content:has(> .rx-page) { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.rx-page { display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative; }
+.rx-page .statusbar > span { display: inline-flex; align-items: center; gap: 5px; }
+.rx-page .xsmall { font-size: var(--text-xs); }
+.rx-page .small { font-size: var(--text-sm); }
+.rx-drop-hint { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); }
+.rx-timeout { display: inline-flex; align-items: center; gap: 6px; }
+.rx-timeout-sel .select-trigger { height: 24px; font-size: var(--text-sm); min-width: 84px; }
+
+/* Pattern + flags */
+.rx-top { padding: var(--space-3) var(--space-6); border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: var(--space-2); flex: none; }
+.pattern-row { display: flex; gap: var(--space-2); align-items: stretch; }
+.pattern-input { flex: 1; min-width: 0; height: 36px; padding: 0 var(--space-3); display: flex; align-items: center; border: 1px solid var(--border); background: var(--bg-inset); border-radius: var(--radius-md); }
+.pattern-input:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.pattern-input.is-invalid { border-color: var(--err); }
+.pattern-input .rx-pattern-code { flex: 1; height: 22px; min-height: 0; min-width: 0; border: 0; border-radius: 0; background: transparent; }
+.rx-csharp-btn { height: auto; }
+.pattern-err { display: flex; gap: var(--space-2); align-items: center; color: var(--err); font-size: var(--text-sm); }
+.flags { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; }
+.flag { height: 24px; padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-full); background: transparent; color: var(--fg-muted); font-size: var(--text-sm); cursor: pointer; display: inline-flex; gap: 5px; align-items: center; }
+.flag b { font: var(--weight-semibold) 11px var(--font-mono); color: var(--fg-subtle); }
+.flag:hover { color: var(--fg); border-color: var(--border-strong); }
+.flag.is-on { background: var(--accent-soft); border-color: var(--accent-border); color: var(--fg); }
+.flag.is-on b { color: var(--accent-text); }
+
+/* Test text | matches + replace */
+.rx-split { flex: 1; min-height: 0; padding: var(--space-3) var(--space-6); }
+.rx-split > .pane { gap: var(--space-2); min-width: 0; }
+.rx-split > .rx-text-pane { flex: 1.15; }
+.rx-split > .rx-side { flex: 1; }
+.rx-split .editor { flex: 1; min-height: 160px; min-width: 0; }
+.rx-page.is-empty .rx-split { display: none; }
+.rx-editor-body { flex: 1; min-height: 0; position: relative; display: flex; }
+.rx-editor-body .rx-code { flex: 1; border: 0; border-radius: 0; min-height: 0; }
+.rx-source { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+/* Match highlights in the test text (Monaco inline decorations). */
+.code-editor .rx-m1 { background: var(--match-bg); border-radius: 2px; }
+.code-editor .rx-m2 { background: var(--match-alt-bg); border-radius: 2px; }
+.code-editor .rx-sel { outline: 1.5px solid var(--accent); outline-offset: 0; border-radius: 2px; }
+.code-editor .rx-ins { background: var(--diff-add-bg); box-shadow: inset 0 -1px 0 var(--ok); border-radius: 2px; }
+.code-editor [class*="rx-g"] { text-decoration: underline; text-underline-offset: 3px; }
+.code-editor .rx-g0, .rx-page .sw-0 { text-decoration-color: var(--syn-keyword); --sw: var(--syn-keyword); }
+.code-editor .rx-g1, .rx-page .sw-1 { text-decoration-color: var(--syn-string); --sw: var(--syn-string); }
+.code-editor .rx-g2, .rx-page .sw-2 { text-decoration-color: var(--syn-number); --sw: var(--syn-number); }
+.code-editor .rx-g3, .rx-page .sw-3 { text-decoration-color: var(--syn-key); --sw: var(--syn-key); }
+.code-editor .rx-g4, .rx-page .sw-4 { text-decoration-color: var(--info); --sw: var(--info); }
+.code-editor .rx-g5, .rx-page .sw-5 { text-decoration-color: var(--warn); --sw: var(--warn); }
+
+.rx-side { min-height: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.rx-side .panel { display: flex; flex-direction: column; min-height: 0; }
+.rx-matches { flex: 1.2; }
+.rx-replace { flex: 1; }
+.rx-side .scroll { overflow: auto; min-height: 0; flex: 1; }
+.rx-table td, .rx-table th { padding: 5px var(--space-2); }
+.rx-table td { font: 12.5px var(--font-mono); white-space: nowrap; height: 17px; }
+.rx-table tbody tr { cursor: pointer; }
+.rx-table tbody tr:hover td { background: var(--bg-hover); }
+.rx-table tr.is-sel td { background: var(--accent-soft); }
+.rx-table tr.rx-none { cursor: default; }
+.rx-table thead th { position: sticky; top: 0; background: var(--bg-panel); z-index: 1; }
+.rx-table .m { border-radius: 2px; box-shadow: inset 0 -1px 0 var(--border-strong); }
+.rx-table .m1 { background: var(--match-bg); }
+.rx-table .m2 { background: var(--match-alt-bg); }
+.rx-table-foot { padding: var(--space-1) var(--space-3); border-top: 1px solid var(--border); }
+.grp { color: var(--fg-subtle); font-size: var(--text-xs); }
+.sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; background: var(--sw); }
+.rx-fixes { margin-top: var(--space-3); }
+
+.repl-row { display: flex; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); align-items: center; }
+.rx-replacement { font-size: 12.5px; }
+.rx-replacement input { font-family: var(--font-mono); }
+.rx-repl-body { min-height: 80px; }
+.rx-repl-note { position: absolute; inset: 0; z-index: 2; padding: var(--space-3); background: var(--bg-inset); }
+.csharp { font: 12px var(--font-mono); color: var(--fg-muted); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border); background: var(--bg-panel); display: flex; gap: var(--space-2); align-items: center; }
+.csharp code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; }
+
+/* Empty state */
+.rx-empty-wrap { flex: 1; overflow: auto; padding: var(--space-6); display: flex; justify-content: center; align-items: flex-start; }
+.rx-empty { max-width: 640px; width: 100%; }
+.rx-empty-text { width: 100%; max-width: 520px; }
+.cheat { display: flex; flex-wrap: wrap; gap: var(--space-1); justify-content: center; }
+.cheat .chip { cursor: pointer; font-family: var(--font-mono); }
+
+/* Drag-and-drop anywhere on the page (regex.js toggles .is-dragging); the test-text editor shows the target. */
+.rx-drop-overlay { display: none; position: absolute; inset: 0; z-index: 3; place-items: center; gap: var(--space-2); border: 1.5px dashed var(--accent); border-radius: var(--radius-lg); background: var(--accent-soft); color: var(--accent-text); font-weight: var(--weight-medium); }
+.rx-page.is-dragging .rx-drop-overlay { display: grid; }
+.rx-page.is-dragging.is-empty .rx-empty-wrap { outline: 1.5px dashed var(--accent); outline-offset: -8px; }
+
+@media (max-width: 860px) {
+  .rx-top, .rx-split { padding-left: var(--space-4); padding-right: var(--space-4); }
+  .rx-split { flex-direction: column; overflow: auto; }
+  .rx-split > .divider { display: none; }
+  .rx-split > .pane { flex: none !important; }
+  .rx-split .editor { min-height: 220px; flex: none; height: 300px; }
+  .rx-side .panel { min-height: 220px; }
+  .rx-empty-wrap { padding: var(--space-3); }
+}

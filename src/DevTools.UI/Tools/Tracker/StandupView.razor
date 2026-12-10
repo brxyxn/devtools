@@ -1,0 +1,26 @@
+@* Stand-up: built from tracker data (done on the previous working day, today's plan, blockers). Editable before
+   copying; Copy Markdown, Copy for Slack, Regenerate. Nothing is posted anywhere. *@
+@using System.Globalization
+@using DevTools.Core.Tracker
+
+<section data-view="standup" class="standup">
+    <div class="view-head">
+        <h2>Stand-up summary</h2>
+        @if (Page.StandupGeneratedUtc is { } at)
+        {
+            <span class="badge badge-accent" id="standup-generated"><Icon Name="sparkles" Class="icon-sm" />Generated @TrackerDays.ToLocal(at, Page.Clock).ToString("HH:mm", CultureInfo.InvariantCulture) from tracker data</span>
+        }
+        <span class="grow"></span>
+        <button class="btn btn-sm" @onclick="Page.GenerateStandupAsync"><Icon Name="refresh" Class="icon-sm" />Regenerate</button>
+        <button class="btn btn-sm btn-primary" id="copy-markdown" @onclick="() => Page.CopyStandupAsync(slack: false)"><Icon Name="copy" Class="icon-sm" />Copy Markdown</button>
+        <button class="btn btn-sm" id="copy-slack" @onclick="() => Page.CopyStandupAsync(slack: true)">Copy for Slack</button>
+    </div>
+    <p class="subtle small">For @Page.Today.ToString("dddd d MMM", CultureInfo.InvariantCulture) · covers @TrackerDays.PreviousWorkday(Page.Today).ToString("dddd d MMM", CultureInfo.InvariantCulture)</p>
+    <textarea class="textarea standup-text" id="standup-text" aria-label="Stand-up text" spellcheck="true"
+              value="@Page.StandupText" @oninput="e => Page.EditStandup(e.Value?.ToString() ?? string.Empty)"></textarea>
+    <p class="subtle small view-note">Editable before you copy. Nothing is posted anywhere automatically.</p>
+</section>
+
+@code {
+    [CascadingParameter] public TrackerPage Page { get; set; } = default!;
+}

@@ -1,0 +1,25 @@
+# .NET build output
+bin/
+obj/
+*.user
+TestResults/
+artifacts/
+
+# IDEs
+.vs/
+.vscode/
+.idea/
+
+# Front-end: dependencies and the Vite bundle are rebuilt by `dotnet build`
+node_modules/
+src/DevTools.UI/wwwroot/dist/
+
+# Velopack output
+Releases/
+
+# Local data and secrets
+*.db
+*.db-shm
+*.db-wal
+*.db.bak-*
+.env

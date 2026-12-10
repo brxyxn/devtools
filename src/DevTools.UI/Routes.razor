@@ -1,0 +1,31 @@
+@* DEV NOTE: the Router scans the assembly for components with `@page "/route"` — file-based routing
+   without the files, like Next.js's app router but driven by attributes. Tool pages added later are
+   found automatically because they live in this same assembly.
+
+   Routes is the interactive root (see App.razor). Its parameters cross from the static page into the live
+   connection, so they must be serializable — a plain enum is fine. *@
+@inject ShellState Shell
+
+<Router AppAssembly="typeof(Routes).Assembly">
+    <Found Context="routeData">
+        <RouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)" />
+        @* DEV NOTE: after each navigation this focuses the page's <h1> (adding tabindex="-1") so screen readers
+           announce the new page, as SPA routers in React/Next do with a route announcer. app.css hides the focus
+           ring on tabindex="-1" elements, so the title is focused without looking selected. *@
+        <FocusOnNavigate RouteData="routeData" Selector="h1" />
+    </Found>
+</Router>
+
+@code {
+    /// <summary>Key labels for this browser, decided by App.razor from the request headers.</summary>
+    [Parameter] public KeyPlatform Platform { get; set; }
+
+    /// <summary>Desktop window keyboard on (v1.14.0), decided by App.razor from the channel (or the test cookie).</summary>
+    [Parameter] public bool DesktopKeyboard { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        Shell.Platform = Platform;
+        Shell.DesktopKeyboard = DesktopKeyboard;
+    }
+}

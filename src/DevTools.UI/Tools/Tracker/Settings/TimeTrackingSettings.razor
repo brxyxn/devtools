@@ -1,0 +1,25 @@
+@namespace DevTools.UI.Tools.Tracker
+@* v1.15.0 Settings → Time tracking (Shell — v1.15 Settings, Time tracking frame). One switch, off by default. Turning
+   it off closes the running clocks and keeps what was recorded; turning it on starts a clock for each Doing item. *@
+@using DevTools.Core.Tracker
+@inject TrackerService Tracker
+
+<label class="switch settings-switch">
+    <input type="checkbox" id="time-tracking" checked="@_on" @onchange="OnChangedAsync" />
+    <span>
+        <span class="switch-label">Track time per task</span>
+        <span class="field-hint">Times show on Today and in a new Time tab. Turning it off keeps what was recorded.</span>
+    </span>
+</label>
+
+@code {
+    private bool _on;
+
+    protected override async Task OnInitializedAsync() => _on = await Tracker.TimeTrackingOnAsync();
+
+    private async Task OnChangedAsync(ChangeEventArgs e)
+    {
+        _on = e.Value is true;
+        await Tracker.SetTimeTrackingAsync(_on);
+    }
+}

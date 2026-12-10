@@ -1,0 +1,86 @@
+/* Diff Viewer styles, from the Diff Viewer frames in the Penpot design. Loaded by DiffViewerPage through <HeadContent>; shared
+   components (.btn, .seg, .check, .panel, .empty, .callout, .list-row, .sc-row …) are in app.css, and the colours
+   inside the Monaco diff editor (rows, » / «, current change) are under ".code-editor" in app.css. */
+
+/* The page fills the content area edge to edge (the mockup's .content.is-flush) without changing the shell. */
+.content:has(> .df-page) { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.df-page { display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative; }
+.df-page .statusbar > span { display: inline-flex; align-items: center; gap: 5px; }
+.df-toolbar { flex-wrap: wrap; row-gap: var(--space-2); }
+.df-toolbar .seg .icon { vertical-align: -3px; }
+
+.df-stats { display: inline-flex; gap: 6px; font: var(--weight-medium) var(--text-sm) var(--font-mono); }
+.df-stats .a { color: var(--ok); }
+.df-stats .d { color: var(--err); }
+.df-stats .m { color: var(--info); }
+.df-nav { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-raised); }
+.df-nav .icon-btn { border-radius: 0; height: 26px; }
+.df-nav .pos { font-size: var(--text-sm); color: var(--fg-muted); padding: 0 var(--space-2); border-left: 1px solid var(--border); border-right: 1px solid var(--border); height: 26px; display: inline-flex; align-items: center; white-space: nowrap; }
+.df-nav-keys { font-size: var(--text-xs); }
+
+.df-area { flex: 1; min-height: 0; display: flex; gap: var(--space-3); padding: var(--space-3) var(--space-4) var(--space-3) var(--space-6); }
+.df-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+
+/* Panes: one header per side over the Monaco diff editor (which draws both editors, fillers and the overview ruler). */
+.df-panes { flex: 1; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; background: var(--bg-inset); }
+.df-heads { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); flex: none; border-bottom: 1px solid var(--border); background: var(--bg-panel); }
+.df-head { display: flex; align-items: center; gap: var(--space-2); height: 32px; padding: 0 var(--space-2) 0 var(--space-3); font-size: var(--text-sm); color: var(--fg-muted); min-width: 0; }
+.df-head + .df-head { border-left: 1px solid var(--border); }
+.df-head .name { color: var(--fg); font-weight: var(--weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.df-head .subtle { white-space: nowrap; }
+.df-head-inline { display: none; grid-column: 1 / -1; }
+.df-page.is-inline .df-heads > .df-head:not(.df-head-inline) { display: none; }
+.df-page.is-inline .df-head-inline { display: flex; }
+.df-body { flex: 1; min-height: 0; position: relative; display: flex; }
+.df-body .df-editor { flex: 1; min-height: 0; border: 0; border-radius: 0; }
+
+/* Empty state: two dashed zones drawn over the (empty, editable) editors; only their buttons take clicks. */
+.df-drop-pair { position: absolute; inset: var(--space-3); display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); pointer-events: none; z-index: 2; }
+.df-drop { justify-content: center; background: color-mix(in srgb, var(--bg-panel) 82%, transparent); }
+.df-drop .row-wrap { pointer-events: auto; }
+.df-drop-here { display: none; font-weight: var(--weight-medium); color: var(--accent-text); }
+.df-empty-hint { justify-content: center; font-size: var(--text-sm); flex: none; }
+
+/* A file dragged over a half of the page (diffViewer.js sets .is-drag-left / .is-drag-right). */
+.df-page.is-drag-left .df-drop-left, .df-page.is-drag-right .df-drop-right { border-color: var(--accent); background: var(--accent-soft); }
+.df-page.is-drag-left .df-drop-left .df-drop-here, .df-page.is-drag-right .df-drop-right .df-drop-here { display: block; }
+.df-page:not(.is-empty).is-drag-left .df-heads > .df-head:first-child,
+.df-page:not(.is-empty).is-drag-right .df-heads > .df-head:nth-child(2) { background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); }
+
+/* JSON-aware: Semantic changes panel */
+.df-semantic { flex: none; border: 1px solid var(--accent-border); background: var(--bg-panel); border-radius: var(--radius-lg); max-height: 30vh; display: flex; flex-direction: column; overflow: hidden; }
+.df-semantic-sub { font-size: var(--text-xs); text-transform: none; letter-spacing: 0; font-weight: normal; }
+.df-semantic-list { overflow-y: auto; }
+.df-sem-row { width: 100%; font: inherit; font-size: var(--text-sm); min-height: 28px; background: transparent; border: 0; border-bottom: 1px solid var(--border); color: inherit; text-align: left; cursor: pointer; }
+.df-sem-row .path { font-family: var(--font-mono); color: var(--syn-key); white-space: nowrap; }
+.df-sem-row .op { width: 16px; flex: none; text-align: center; font-family: var(--font-mono); font-weight: 600; }
+.df-sem-row .op-modified { color: var(--info); }
+.df-sem-row .op-removed { color: var(--err); }
+.df-sem-row .op-added { color: var(--ok); }
+.df-sem-row .op-reordered { color: var(--warn); }
+.df-sem-value { font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.df-sem-value .w-add { background: var(--diff-add-word); border-radius: 2px; }
+.df-sem-value .w-del { background: var(--diff-del-word); border-radius: 2px; }
+
+/* GoLand keymap panel */
+.df-keymap { width: 290px; flex: none; display: flex; flex-direction: column; min-height: 0; }
+.df-keymap .panel-body { overflow-y: auto; padding: var(--space-2) var(--space-3); }
+.df-keymap .sc-row { font-size: var(--text-sm); flex-wrap: wrap; row-gap: 2px; }
+.df-keymap .sc-row > span:first-child { flex: 1 1 110px; }
+.df-keymap h4 { margin: var(--space-3) 0 var(--space-1); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.06em; color: var(--fg-subtle); font-weight: var(--weight-medium); }
+.df-keymap h4:first-child { margin-top: 0; }
+
+@media (max-width: 1180px) {
+  .df-keymap { display: none; }
+  .df-area { padding-right: var(--space-6); }
+}
+
+/* Below 860 px Monaco shows the inline view on its own (codeEditor.js); the headers follow. */
+@media (max-width: 860px) {
+  .df-area { padding: var(--space-2) var(--space-3) 64px; }
+  .df-page .sbs-only { display: none !important; }
+  .df-heads > .df-head:not(.df-head-inline) { display: none; }
+  .df-head-inline { display: flex; }
+  .df-drop-pair { grid-template-columns: 1fr; }
+  .df-drop { padding: var(--space-4); }
+}

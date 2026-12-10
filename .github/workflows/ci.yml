@@ -1,0 +1,65 @@
+# Every pull request and every push to main: format check, build (warnings are errors), tests.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or PR cancels the run in progress.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+# Every job runs on GitHub-hosted runners. The repository is public, so pull requests from forks run here: never put
+# a self-hosted runner back, a fork's workflow could run anything on it. `build` runs inside the .NET SDK image, which
+# brings git and pwsh (Playwright's installer is a .ps1) and runs as root, so `playwright install --with-deps` can
+# apt-install Chromium's libraries without sudo.
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: mcr.microsoft.com/dotnet/sdk:10.0
+    steps:
+      - uses: actions/checkout@v7
+      # The SDK version comes from global.json; Node builds the Monaco bundle during `dotnet build`.
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/DevTools.UI/package-lock.json
+
+      - run: dotnet restore
+      - name: Format
+        run: dotnet format --verify-no-changes --no-restore
+      - name: Build
+        run: dotnet build -c Release --no-restore -p:ContinuousIntegrationBuild=true
+      # The end-to-end tests (tests/DevTools.E2E) drive Chromium through Playwright; the build writes the installer script.
+      - name: Install Playwright Chromium
+        run: pwsh tests/DevTools.E2E/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
+      # Perf tests (10 MB in < 300 ms) are skipped here: shared CI machines make wall-clock budgets fail for reasons
+      # that are not ours (v1.3.0's CI). Run them locally with a plain `dotnet test`.
+      - name: Test
+        run: dotnet test -c Release --no-build --filter-not-trait "Category=Perf"
+
+  # Builds the Docker image without pushing it, so a broken Dockerfile shows up in the PR, not in the release.
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max,ignore-error=true

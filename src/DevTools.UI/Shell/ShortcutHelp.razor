@@ -1,0 +1,89 @@
+@* Shortcut help (F1, or ? outside text fields). Built from the same lists that bind the keys: global actions,
+   tool jumps, the current page's actions and shortcut groups, and the editor keymap on pages with an editor. *@
+@inherits ShellComponentBase
+@inject ToolRegistry Registry
+
+<div class="overlay" @onclick="Shell.CloseAll">
+    <div class="dialog shortcut-dialog" role="dialog" aria-label="Keyboard shortcuts" @onclick:stopPropagation>
+        <div class="dialog-head">
+            <Icon Name="keyboard" />
+            <h2>Keyboard shortcuts</h2>
+            <span class="muted hide-narrow">Showing @(Shell.Platform == KeyPlatform.Mac ? "macOS" : "Windows / Linux") keys</span>
+            <button class="icon-btn" aria-label="Close" @onclick="Shell.CloseAll"><Icon Name="x" /></button>
+        </div>
+        <div class="dialog-body">
+            <div class="shortcuts">
+                @foreach (var group in Groups())
+                {
+                    <section>
+                        <h4>@group.Title</h4>
+                        @foreach (var row in group.Rows)
+                        {
+                            <div class="sc-row"><span>@row.Label</span><span><Keys Chord="row.Keys" /></span></div>
+                        }
+                        @if (ReferenceEquals(group, _desktopGroup))
+                        {
+                            <p class="sc-note" id="sc-desktop-note">@DesktopKeyboard.Note(Shell.Platform)</p>
+                        }
+                    </section>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    // DEV NOTE: `yield return` makes this an iterator: groups are produced lazily one at a time, like a JS
+    // generator function (function*). The caller just sees an IEnumerable it can foreach over.
+    // The Desktop window column: one row and a muted note (rendered after the rows, see the markup above).
+    private static readonly ShortcutGroup _desktopGroup = new("Desktop window", [DesktopKeyboard.NewRow]);
+
+    private IEnumerable<ShortcutGroup> Groups()
+    {
+        yield return new ShortcutGroup("Global", GlobalRows().ToList());
+
+        var page = Shell.Page;
+        var pageRows = page.Actions.Where(a => a.Action.Keys is not null).Select(a => new ShortcutRow(a.Action.Label, a.Action.Keys!)).ToList();
+        if (pageRows.Count > 0)
+        {
+            yield return new ShortcutGroup(page.Title, pageRows);
+        }
+
+        // v1.14.0, desktop window only: a third column after the tool's own, the same on every page (like Global).
+        if (Shell.DesktopKeyboard)
+        {
+            yield return _desktopGroup;
+        }
+
+        foreach (var group in page.Shortcuts)
+        {
+            yield return group;
+        }
+
+        if (page.HasEditor)
+        {
+            yield return EditorKeymap.Group;
+        }
+    }
+
+    private IEnumerable<ShortcutRow> GlobalRows()
+    {
+        foreach (var action in GlobalActions.All.Where(a => a.Keys is not null))
+        {
+            yield return new ShortcutRow(action.Label, action.Keys!);
+        }
+
+        // Only list the jumps that exist, so every listed shortcut works.
+        var count = Math.Min(Registry.Tools.Count, 10);
+        if (count == 1)
+        {
+            yield return new ShortcutRow("Go to tool 1", GlobalActions.JumpKeys(0)!);
+        }
+        else if (count > 1)
+        {
+            yield return new ShortcutRow($"Go to tool 1 … {count}", new KeyChord($"Alt+1 / {GlobalActions.JumpKeys(count - 1)!.Windows}"));
+        }
+
+        yield return new ShortcutRow("Close dialog or drawer", GlobalActions.Close);
+    }
+}

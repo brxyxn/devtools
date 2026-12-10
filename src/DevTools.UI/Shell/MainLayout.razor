@@ -1,0 +1,34 @@
+@* The app shell around every page: sidebar, top bar, page content, and the overlays (palette, shortcut help,
+   Settings) and toasts. Layout follows the Home and Shell frames in the Penpot design.
+
+   DEV NOTE: a layout is a component that inherits LayoutComponentBase and renders @Body where the page
+   goes — React's <Outlet /> / Next.js layout.tsx `children`. The C# half lives in MainLayout.razor.cs
+   (a "code-behind" partial class) because it is longer than the markup. *@
+@inherits LayoutComponentBase
+
+<div class="app @(Shell.SidebarCollapsed ? "is-collapsed" : null) @(Shell.NavOpen ? "is-nav-open" : null)">
+    <Sidebar />
+    <div class="sidebar-scrim" @onclick="Shell.CloseAll"></div>
+    <main class="main">
+        <Topbar />
+        <UpdateBanner />
+        <div class="content">
+            @Body
+        </div>
+    </main>
+</div>
+
+@switch (Shell.Overlay)
+{
+    case ShellOverlay.Palette:
+        <CommandPalette />
+        break;
+    case ShellOverlay.Shortcuts:
+        <ShortcutHelp />
+        break;
+    case ShellOverlay.Settings:
+        <SettingsDrawer />
+        break;
+}
+
+<ToastHost />

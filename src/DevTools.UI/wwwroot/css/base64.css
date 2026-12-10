@@ -1,0 +1,93 @@
+/* Base64 styles, from the Base64 frames in the Penpot design. Loaded by Base64Page through <HeadContent>; shared components
+   (.btn, .seg, .switch, .badge, .chip, .callout, .empty, .split, .editor …) are in app.css. */
+
+/* The page fills the content area edge to edge (the mockup's .content.is-flush) without changing the shell. */
+.content:has(> .b64-page) { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.b64-page { display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative; }
+.b64-page .statusbar > span { display: inline-flex; align-items: center; gap: 5px; }
+.b64-page .seg button { display: inline-flex; align-items: center; gap: 4px; }
+.b64-drop-hint { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); color: var(--fg-subtle); }
+.b64-xs { font-size: var(--text-xs); }
+.b64-err { color: var(--err); }
+
+.b64-rel { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+/* Input | output split; the divider sets --input-w (base64.js). */
+.b64-split { flex: 1; min-height: 0; padding: var(--space-3) var(--space-6); gap: 0; }
+.b64-split > .pane { gap: var(--space-2); }
+.b64-split > .b64-input { flex: 0 0 var(--input-w, calc(50% - 4px)) !important; min-width: 0; }
+.b64-split > .b64-output { flex: 1 1 0 !important; min-width: 0; }
+.b64-pane-h { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; min-height: 28px; flex: none; }
+.b64-pane-h .title { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.05em; color: var(--fg-muted); font-weight: var(--weight-medium); }
+.b64-encoding { width: 120px; }
+.b64-encoding .select { height: 22px; font-size: var(--text-sm); }
+
+/* The Monaco editors sit inside the mockup's editor frame (head + foot), so they drop their own border. */
+.b64-editor { flex: 1; min-width: 0; }
+.b64-editor .editor-head { min-width: 0; }
+.b64-editor .editor-head .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.b64-editor-body { flex: 1; min-height: 0; position: relative; display: flex; }
+.b64-editor-body .b64-code { flex: 1; border: 0; border-radius: 0; min-height: 0; }
+.b64-placeholder { position: absolute; left: 64px; top: 1px; z-index: 2; pointer-events: none; color: var(--fg-subtle); font: 12.5px/var(--leading-code) var(--font-mono); }
+.b64-editor-body:focus-within .b64-placeholder { display: none; }
+.b64-fold { flex: none; display: block; width: 100%; text-align: left; border: 0; border-top: 1px dashed var(--border); background: var(--bg-inset); color: var(--fg-subtle); font: 12.5px/var(--leading-code) var(--font-mono); padding: 2px var(--space-3) 2px 64px; cursor: pointer; }
+.b64-fold span { color: var(--accent-text); text-decoration: underline; }
+.b64-fold:hover { background: var(--bg-hover); }
+.b64-note { flex: none; padding: 4px var(--space-3); border-top: 1px solid var(--border); background: var(--bg-panel); color: var(--fg-muted); font-size: var(--text-xs); }
+
+/* The data: prefix of a data URI: it is not part of the Base64. */
+.code-editor .b64-dim { color: var(--fg-subtle) !important; text-decoration: line-through; text-decoration-color: var(--fg-subtle); }
+
+/* Encode · File / Image: the file stands in for the editor. */
+.b64-file { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-inset); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-6); text-align: center; }
+.b64-file .empty-icon { width: 40px; height: 40px; border-radius: var(--radius-lg); background: var(--bg-hover); display: grid; place-items: center; color: var(--fg-muted); }
+.b64-file-name { color: var(--fg); font-weight: var(--weight-medium); overflow-wrap: anywhere; }
+.b64-file .b64-checker img { max-width: 220px; max-height: 220px; }
+
+/* Decoded output: preview / hex / text, then the file name and buttons. */
+.b64-preview { flex: 1; min-height: 220px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-inset); display: flex; flex-direction: column; overflow: hidden; }
+.b64-preview-body { flex: 1; display: grid; place-items: center; padding: var(--space-4); overflow: auto; min-height: 0; }
+.b64-preview-body:has(> .b64-pdf) { padding: 0; display: flex; }
+.b64-pdf { flex: 1; width: 100%; height: 100%; border: 0; background: var(--bg-raised); }
+.b64-preview-foot { flex: none; display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border); background: var(--bg-panel); }
+.b64-checker { background-color: var(--bg-raised); background-image: linear-gradient(45deg, var(--bg-hover) 25%, transparent 25%, transparent 75%, var(--bg-hover) 75%), linear-gradient(45deg, var(--bg-hover) 25%, transparent 25%, transparent 75%, var(--bg-hover) 75%); background-size: 16px 16px; background-position: 0 0, 8px 8px; border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-3); max-width: 100%; }
+.b64-checker img { display: block; max-width: 100%; max-height: 60vh; min-width: 16px; image-rendering: auto; }
+.b64-dump { flex: 1; min-height: 0; margin: 0; overflow: auto; padding: var(--space-2) var(--space-3); font: 12.5px/var(--leading-code) var(--font-mono); color: var(--fg); white-space: pre; }
+.b64-dump.b64-wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.b64-nopreview, .b64-nothing { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); color: var(--fg-muted); font-size: var(--text-sm); text-align: center; max-width: 360px; }
+.b64-nothing { flex: 1; max-width: none; border: 1px dashed var(--border-strong); border-radius: var(--radius-lg); padding: var(--space-6); }
+.b64-fname { flex: 1 1 200px; max-width: 340px; }
+.b64-fname .ext { color: var(--fg-muted); font: var(--text-sm) var(--font-mono); }
+.b64-sizes { flex: none; display: flex; gap: var(--space-3); font-size: var(--text-xs); color: var(--fg-muted); flex-wrap: wrap; }
+.b64-sizes b { color: var(--fg); font-weight: var(--weight-medium); font-family: var(--font-mono); }
+.b64-callout-actions { margin-top: var(--space-3); }
+.b64-output > .callout { flex: none; }
+
+/* Empty state: the input pane becomes the dashed card, with the (small) editor as its type box. */
+.b64-page.is-empty .b64-output, .b64-page.is-empty .b64-divider, .b64-page.is-empty .b64-pane-h,
+.b64-page.is-empty .b64-editor .editor-head, .b64-page.is-empty .b64-editor .editor-foot { display: none; }
+.b64-page.is-empty .b64-split { overflow: auto; justify-content: center; align-items: flex-start; padding: var(--space-6); }
+.b64-page.is-empty .b64-split > .b64-input { flex: 0 1 640px !important; align-items: center; gap: var(--space-3); border: 1.5px dashed var(--border-strong); border-radius: var(--radius-lg); padding: var(--space-8) var(--space-6); text-align: center; color: var(--fg-muted); }
+.b64-page.is-empty .b64-editor { flex: none; width: 100%; max-width: 520px; height: 84px; text-align: left; }
+.b64-empty-top, .b64-empty-bottom { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); }
+.b64-empty-top .empty-icon { width: 40px; height: 40px; border-radius: var(--radius-lg); background: var(--bg-hover); display: grid; place-items: center; color: var(--fg-muted); }
+.b64-empty-top h3 { margin: 0; color: var(--fg); font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.b64-empty-top p { margin: 0; max-width: 460px; }
+.b64-empty-bottom .row-wrap { justify-content: center; }
+
+/* Drag-and-drop anywhere on the page (base64.js toggles .is-dragging). */
+.b64-dropzone { display: none; position: absolute; inset: var(--space-3); z-index: var(--z-sticky); border: 2px dashed var(--accent); background: color-mix(in srgb, var(--bg) 82%, transparent); border-radius: var(--radius-lg); place-items: center; text-align: center; }
+.b64-page.is-dragging .b64-dropzone { display: grid; }
+.b64-dropzone .big { width: 48px; height: 48px; border-radius: var(--radius-lg); background: var(--accent-soft); color: var(--accent-text); display: grid; place-items: center; margin: 0 auto var(--space-3); }
+.b64-drop-title { font-weight: var(--weight-semibold); font-size: var(--text-md); color: var(--fg); }
+
+@media (max-width: 860px) {
+  .b64-split { flex-direction: column; padding: var(--space-3) var(--space-4) 64px; overflow-y: auto; }
+  .b64-split > .pane { flex: none !important; }
+  .b64-split > .b64-divider { display: none; }
+  .b64-split > .b64-output { margin-top: var(--space-3); }
+  .b64-editor { flex: none; height: 300px; min-height: 180px; }
+  .b64-file { flex: none; min-height: 180px; }
+  .b64-preview { flex: none; min-height: 260px; height: 420px; }
+  .b64-page.is-empty .b64-split { padding: var(--space-3); }
+}

@@ -1,0 +1,23 @@
+<Project>
+  <!-- DEV NOTE: MSBuild imports this file automatically into every .csproj below this folder.
+       It is the shared base config, a bit like a root tsconfig.json that other tsconfigs extend. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Warnings fail CI builds (ci.yml passes -p:ContinuousIntegrationBuild=true); locally they stay
+         warnings so experimenting is not painful. -->
+    <TreatWarningsAsErrors Condition="'$(ContinuousIntegrationBuild)' == 'true'">true</TreatWarningsAsErrors>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <!-- Needed for the "unused using" rule (IDE0005) to run on build. CS1591 ("missing XML comment on a
+         public member") is silenced: we document where it helps, not every member. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <IsPackable>false</IsPackable>
+
+    <!-- One version for the whole product; release.yml overrides it with -p:Version=X.Y.Z from the tag. -->
+    <Version>0.1.0</Version>
+    <Product>DevTools</Product>
+    <Authors>xyxdotdev</Authors>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,378 @@
+@* Mermaid Editor (v1.9.0). Layout from the Mermaid Editor frames in the Penpot design: toolbar, saved-diagrams drawer, resizable split
+   (Monaco source editor · pan/zoom preview canvas), status bar, export dialog. State and actions live in
+   MermaidPage.razor.cs; rendering, pan/zoom and export run in Scripts/mermaid-interop.js.
+
+   DEV NOTE: the preview's <div id="mm-stage"> is rendered empty by Blazor and filled by JS (mermaid's SVG). Blazor only
+   patches what its own render output changed, so it never touches the SVG inside — the same idea as a React ref'd div
+   that a chart library draws into. *@
+@page "/tools/mermaid"
+@using DevTools.Core.Mermaid
+@using Microsoft.AspNetCore.Components.Web.Virtualization
+
+<ShellPage Tool="_tool" Actions="_actions" HasEditor />
+
+<HeadContent>
+    <link rel="stylesheet" href="@Assets["_content/devtools-ui/css/mermaid.css"]" />
+</HeadContent>
+
+<div class="mm-page">
+    <div class="toolbar mm-toolbar">
+        <button class="icon-btn @(_drawerOpen ? "is-on" : null)" id="mm-drawer-btn" aria-label="Toggle saved diagrams" aria-pressed="@(_drawerOpen ? "true" : "false")"
+                data-tip="Saved diagrams (@MermaidTool.DrawerKeys.ToDisplayString(Platform))" @onclick="ToggleDrawerAsync"><Icon Name="sidebar" /></button>
+        <span class="row mm-title">
+            <Icon Name="mermaid" Class="icon-sm subtle" />
+            @if (_naming)
+            {
+                <span class="input-group mm-name-field @(_nameError is null ? null : "is-invalid")">
+                    <input id="mm-name-input" aria-label="Diagram name" value="@_nameInput" maxlength="@(DiagramNames.MaxLength + 4)"
+                           @oninput="e => { _nameInput = e.Value?.ToString() ?? string.Empty; _nameError = null; }" @onkeydown="OnNameKeyAsync" />
+                    <span class="mono subtle">.mmd</span>
+                </span>
+            }
+            else if (_open)
+            {
+                <span class="mono mm-name" id="mm-name">@DiagramNames.Display(_name)</span>
+            }
+            else
+            {
+                <span class="mono subtle mm-name" id="mm-name">No diagram open</span>
+            }
+            @if (IsDirty)
+            {
+                <span class="dirty" id="mm-dirty" title="Unsaved changes" aria-label="Unsaved changes"></span>
+            }
+        </span>
+        <span class="toolbar-sep"></span>
+        <div class="menu-wrap">
+            <button class="btn btn-sm" id="mm-templates-btn" aria-haspopup="menu" aria-expanded="@(_menuOpen ? "true" : "false")"
+                    data-tip="Templates and snippets (@MermaidTool.TemplatesKeys.ToDisplayString(Platform))" @onclick="ToggleMenuAsync">
+                <Icon Name="layers" Class="icon-sm" />Templates<Icon Name="chevron-down" Class="icon-sm" />
+            </button>
+            @if (_menuOpen)
+            {
+                <div class="mm-menu-scrim" @onclick="CloseMenu"></div>
+                <div class="menu" id="mm-templates-menu" role="menu" @onkeydown="OnMenuKey">
+                    <div class="menu-label">New from template</div>
+                    @foreach (var template in MermaidSource.Templates)
+                    {
+                        <button class="menu-item" role="menuitem" data-template="@template.Id" @onclick="() => ApplyTemplateAsync(template)">
+                            <Icon Name="@KindIcon(MermaidSource.DetectKind(template.Source))" Class="icon-sm" />@template.Title<span class="d">@template.FirstLine</span>
+                        </button>
+                    }
+                    <div class="menu-sep"></div>
+                    <div class="menu-label">Insert snippet at cursor</div>
+                    @foreach (var snippet in MermaidSource.Snippets)
+                    {
+                        <button class="menu-item" role="menuitem" data-snippet="@snippet.Id" disabled="@(!_open)" @onclick="() => InsertSnippetAsync(snippet)">
+                            <span class="mono subtle mm-snip-icon">@SnippetIcon(snippet.Id)</span>@snippet.Title
+                        </button>
+                    }
+                </div>
+            }
+        </div>
+        <button class="btn btn-sm" id="mm-open-btn" data-tip="Open .mmd / .md file (@MermaidTool.OpenKeys.ToDisplayString(Platform))" @onclick="Js.OpenFileAsync"><Icon Name="upload" Class="icon-sm" /><span class="hide-narrow">Open file</span></button>
+        <button class="btn btn-sm" id="mm-paste-btn" data-tip="Paste source (@MermaidTool.PasteKeys.ToDisplayString(Platform))" @onclick="PasteAsync"><Icon Name="clipboard" Class="icon-sm" /><span class="hide-narrow">Paste</span></button>
+        <span class="spacer"></span>
+        <span class="subtle hide-narrow mm-drop-hint"><Icon Name="download" Class="icon-sm" /> Drop .mmd / .md</span>
+        <span class="row mm-theme" title="Diagram theme">
+            <Icon Name="sun" Class="icon-sm subtle" />
+            <Select Id="mm-theme" Value="_theme" ValueChanged="(DiagramTheme t) => SetThemeAsync(t)" Options="_themeOptions" AriaLabel="Diagram theme" Class="mm-theme-sel" />
+        </span>
+        <button class="btn btn-sm" id="mm-save" data-tip="Save (@MermaidTool.SaveKeys.ToDisplayString(Platform))" @onclick="SaveAsync"><Icon Name="save" Class="icon-sm" />Save <span class="hide-narrow"><Keys Chord="MermaidTool.SaveKeys" /></span></button>
+        <button class="btn btn-sm btn-primary" id="mm-export" data-tip="Export (@MermaidTool.ExportKeys.ToDisplayString(Platform))" @onclick="OpenExportAsync"><Icon Name="download" Class="icon-sm" />Export <span class="hide-narrow"><Keys Chord="MermaidTool.ExportKeys" /></span></button>
+    </div>
+
+    @if (_nameError is not null)
+    {
+        <div class="mm-name-error err" id="mm-name-error" role="alert"><Icon Name="alert-circle" Class="icon-sm" />@_nameError</div>
+    }
+
+    @if (_open)
+    {
+        <div class="tabs mm-tabs show-narrow" role="tablist">
+            <button class="tab @(_tab == SourceTab ? "is-on" : null)" id="mm-tab-source" role="tab" aria-selected="@(_tab == SourceTab ? "true" : "false")" @onclick="() => SetTabAsync(SourceTab)">
+                Source @if (_problem is not null)
+                {
+                    <span class="badge badge-err" id="mm-tab-errors">1</span>
+                }
+            </button>
+            <button class="tab @(_tab == PreviewTab ? "is-on" : null)" id="mm-tab-preview" role="tab" aria-selected="@(_tab == PreviewTab ? "true" : "false")" @onclick="() => SetTabAsync(PreviewTab)">
+                Preview @if (IsStale)
+                {
+                    <span class="badge badge-warn" id="mm-tab-stale">stale</span>
+                }
+            </button>
+        </div>
+    }
+
+    <div class="mm-wrap">
+        @if (_drawerOpen)
+        {
+            <aside class="mm-drawer" id="mm-drawer" aria-label="Saved diagrams">
+                <div class="head"><span class="title">Diagrams</span><button class="icon-btn" id="mm-new" aria-label="New diagram" aria-keyshortcuts="@NewAriaKeys" @onclick="NewDiagramAsync"><Icon Name="plus" Class="icon-sm" /><span class="tip tip-keys" aria-hidden="true"><span class="tip-label">New diagram</span><span class="tip-shortcut">@NewKeys.ToDisplayString(Platform)</span></span></button></div>
+                <div class="mm-filter">
+                    <div class="input-group"><Icon Name="search" Class="icon-sm" /><input id="mm-filter" placeholder="Filter…" aria-label="Filter diagrams" value="@_filter" @oninput="e => _filter = e.Value?.ToString() ?? string.Empty" /></div>
+                </div>
+                <div class="list" id="mm-list">
+                    @if (_newDraft is { } pendingNew && (_open ? _id is not null : true) && Matches(pendingNew.Name))
+                    {
+                        <div class="dg" id="mm-row-new" @onclick="OpenNewDraftAsync">
+                            <Icon Name="@KindIcon(MermaidSource.DetectKind(pendingNew.Source))" Class="icon-sm" />
+                            <div class="grow"><div class="nm">@DiagramNames.Display(pendingNew.Name)</div><div class="meta">@MermaidSource.KindLabel(pendingNew.Source) · not saved yet</div></div>
+                            <span class="dirty" title="Unsaved changes"></span>
+                        </div>
+                    }
+                    @if (Visible.Count > MermaidLimits.VirtualizeAbove)
+                    {
+                        <Virtualize Items="Visible" ItemSize="46" Context="row">@DrawerRow(row)</Virtualize>
+                    }
+                    else
+                    {
+                        @foreach (var row in Visible)
+                        {
+                            @DrawerRow(row)
+                        }
+                    }
+                    @if (_list.Count == 0 && _newDraft is null)
+                    {
+                        <div class="mm-list-empty subtle">No saved diagrams yet. Save with <Keys Chord="MermaidTool.SaveKeys" />.</div>
+                    }
+                    else if (Visible.Count == 0 && _filter.Length > 0)
+                    {
+                        <div class="mm-list-empty subtle">No diagram matches “@_filter”</div>
+                    }
+                </div>
+                <div class="foot">Stored locally · works offline, no account</div>
+            </aside>
+        }
+
+        @if (_open)
+        {
+            <div class="split mm-split @(_tab == PreviewTab ? "tab-preview" : "tab-source")" id="mm-split">
+                <section class="pane pane-source" id="mm-pane-source" style="flex-basis: @SplitCss">
+                    <div class="editor mm-source">
+                        <div class="editor-head">
+                            <Icon Name="mermaid" Class="icon-sm" /><span class="name">@DiagramNames.Display(_name)</span><span class="grow"></span>
+                            <button class="btn btn-sm btn-ghost" id="mm-copy-source" @onclick="CopySourceAsync"><Icon Name="copy" Class="icon-sm" /><span class="hide-narrow">Copy source</span></button>
+                        </div>
+                        <div class="editor-body mm-editor-body">
+                            <CodeEditor @key="_gen" @ref="_editor" Value="@_source" ValueChanged="SourceChangedFor(_gen)" Language="mermaid" Markers="Markers"
+                                        DebounceMs="MermaidLimits.DebounceMs" CursorChanged="OnCursor" AriaLabel="Mermaid source" Class="mm-editor" />
+                        </div>
+                        @if (_problem is { } problem)
+                        {
+                            <div class="callout callout-err mm-callout" id="mm-error">
+                                <Icon Name="alert-circle" Class="icon-sm" />
+                                <div class="grow">
+                                    <b>Parse error on line @problem.Line:</b>@(" ")
+                                    @if (problem.Code is not null)
+                                    {
+                                        @problem.Lead<text> </text><span class="mono">@problem.Code</span>
+                                    }
+                                    else
+                                    {
+                                        @problem.Message
+                                    }
+                                    <span class="muted">@(_rendered ? " — the preview keeps the last good diagram until this is fixed." : " — nothing to preview until this is fixed.")</span>
+                                </div>
+                                <button class="btn btn-sm" id="mm-goto" @onclick="GoToErrorAsync">Go to line @problem.Line</button>
+                            </div>
+                        }
+                        <div class="editor-foot">
+                            @if (_problem is { } p)
+                            {
+                                <span class="err" id="mm-foot-pos"><Icon Name="alert-circle" Class="icon-sm" /> @p.Position</span>
+                            }
+                            else
+                            {
+                                <span id="mm-foot-pos">Ln @_cursor.Line, Col @_cursor.Column</span>
+                            }
+                            <span id="mm-foot-kind">Mermaid 11 · @MermaidSource.KindLabel(_source)</span>
+                            <span class="push hide-narrow">GoLand keymap</span>
+                        </div>
+                    </div>
+                </section>
+                <div class="divider" id="mm-divider" role="separator" aria-orientation="vertical" aria-label="Resize source and preview" tabindex="0"
+                     aria-valuenow="@Math.Round(_split)" aria-valuemin="@MermaidLimits.MinSplit" aria-valuemax="@MermaidLimits.MaxSplit"
+                     @onkeydown="OnDividerKeyAsync"><span class="grip"></span></div>
+                <section class="pane pane-preview">
+                    <div class="mm-canvas grid-bg @(IsStale ? "is-stale" : null)" id="mm-canvas" tabindex="0" aria-label="Diagram preview — arrows pan, = and - zoom">
+                        @if (IsStale)
+                        {
+                            <span class="badge badge-warn canvas-badge" id="mm-badge"><Icon Name="alert" Class="icon-sm" />Showing previous preview</span>
+                        }
+                        else if (_renderMs is { } ms && _problem is null)
+                        {
+                            <span class="badge badge-ok canvas-badge" id="mm-badge"><Icon Name="check" Class="icon-sm" />@MermaidText.Rendered(ms)</span>
+                        }
+                        <div class="mm-stage" id="mm-stage"></div>
+                        @if (!_rendered && _problem is null)
+                        {
+                            <div class="mm-canvas-empty subtle">@(string.IsNullOrWhiteSpace(_source) ? "Type Mermaid source on the left, or pick a template." : "Rendering…")</div>
+                        }
+                        <span class="zoom-hint"><Keys Chord="_zoomWheel" /> zoom · drag or arrows to pan</span>
+                        <div class="zoombar" role="toolbar" aria-label="Zoom">
+                            <button class="icon-btn" id="mm-zoom-out" aria-label="Zoom out" data-tip="@Tip("Zoom out", MermaidTool.ZoomOutKeys)" @onclick="() => ZoomAsync(0.8)"><Icon Name="zoom-out" Class="icon-sm" /></button>
+                            <button class="pct" id="mm-pct" aria-label="Zoom to 100%" data-tip="@Tip("Zoom to 100%", MermaidTool.Zoom100Keys)" @onclick="Zoom100Async">@MermaidText.Percent(_zoom)</button>
+                            <button class="icon-btn" id="mm-zoom-in" aria-label="Zoom in" data-tip="@Tip("Zoom in", MermaidTool.ZoomInKeys)" @onclick="() => ZoomAsync(1.25)"><Icon Name="zoom-in" Class="icon-sm" /></button>
+                            <button class="icon-btn" id="mm-fit" aria-label="Zoom to fit" data-tip="@Tip("Fit", MermaidTool.FitKeys)" @onclick="FitAsync"><Icon Name="fit" Class="icon-sm" /></button>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        }
+        else if (_loaded)
+        {
+            <div class="empty-wrap" id="mm-empty">
+                <div class="empty">
+                    <div class="empty-icon"><Icon Name="mermaid" /></div>
+                    <h3>Start a diagram</h3>
+                    <p>Pick a template, type Mermaid source, open or drop a <span class="mono">.mmd</span> / <span class="mono">.md</span> file, or paste it. Everything is saved locally.</p>
+                    <div class="tpl-grid">
+                        @foreach (var template in MermaidSource.Templates)
+                        {
+                            <button data-template="@template.Id" @onclick="() => ApplyTemplateAsync(template)"><b>@ShortTitle(template)</b><small>@template.FirstLine</small></button>
+                        }
+                    </div>
+                    <div class="row-wrap">
+                        <button class="btn" id="mm-empty-open" @onclick="Js.OpenFileAsync"><Icon Name="upload" Class="icon-sm" />Open file <Keys Chord="MermaidTool.OpenKeys" /></button>
+                        <button class="btn" id="mm-empty-paste" @onclick="PasteAsync"><Icon Name="clipboard" Class="icon-sm" />Paste source</button>
+                        <button class="btn btn-ghost" id="mm-blank" @onclick="BlankEditorAsync"><Icon Name="edit" Class="icon-sm" />Blank editor</button>
+                    </div>
+                    <span class="subtle mm-drop-line">or drop a file anywhere on this page</span>
+                </div>
+            </div>
+        }
+    </div>
+
+    <div class="statusbar">
+        @if (_restored)
+        {
+            <span id="mm-restored"><Icon Name="history" Class="icon-sm" /> Restored from last session</span>
+        }
+        @if (_rendering)
+        {
+            <span id="mm-status">Rendering…</span>
+        }
+        else if (_problem is { } bad)
+        {
+            <span class="err" id="mm-status">✕ Parse error on line @bad.Line</span>
+            <span class="warn" id="mm-status-detail">@StaleDetail</span>
+        }
+        else if (_renderMs is { } rendered)
+        {
+            <span class="ok" id="mm-status">✓ @MermaidText.Rendered(rendered)</span>
+        }
+        @if (_savedAt is { } saved && _problem is null)
+        {
+            <span class="hide-narrow" id="mm-saved">@MermaidText.Saved(saved, Zone)</span>
+        }
+        @if (_open)
+        {
+            <span class="push hide-narrow" id="mm-zoom-status">Zoom @MermaidText.Percent(_zoom)</span>
+        }
+    </div>
+</div>
+
+@if (_exportOpen)
+{
+    <div class="mm-overlay" id="mm-export-dlg" @onclick="CloseExport" @onkeydown="OnDialogKey">
+        <div class="dialog mm-export" role="dialog" aria-modal="true" aria-label="Export diagram" @onclick:stopPropagation>
+            <div class="dialog-head"><Icon Name="download" /><h2>Export @_name</h2><button class="icon-btn" aria-label="Close" @onclick="CloseExport"><Icon Name="x" /></button></div>
+            <div class="dialog-body">
+                <div class="exp">
+                    <div class="exp-prev @(_export.Transparent ? "is-transparent" : null)" id="mm-export-preview"></div>
+                    <div class="stack">
+                        <div class="field">
+                            <span class="field-label">Format</span>
+                            <div class="seg" id="mm-exp-format" role="radiogroup" aria-label="Format">
+                                @foreach (var format in new[] { ExportFormat.Svg, ExportFormat.Png, ExportFormat.Pdf })
+                                {
+                                    <button role="radio" aria-checked="@(_export.Format == format ? "true" : "false")" class="@(_export.Format == format ? "is-on" : null)"
+                                            data-format="@format" @onclick="() => SetExportAsync(_export with { Format = format })">@format.ToString().ToUpperInvariant()</button>
+                                }
+                            </div>
+                        </div>
+                        @if (_export.Format == ExportFormat.Png)
+                        {
+                            <div class="field" id="mm-exp-scale-field">
+                                <span class="field-label">Scale</span>
+                                <div class="seg" id="mm-exp-scale" role="radiogroup" aria-label="Scale">
+                                    @foreach (var scale in new[] { 1, 2 })
+                                    {
+                                        <button role="radio" aria-checked="@(_export.Scale == scale ? "true" : "false")" class="@(_export.Scale == scale ? "is-on" : null)"
+                                                data-scale="@scale" @onclick="() => SetExportAsync(_export with { Scale = scale })">@MermaidText.ScaleLabel(scale, _size.Width, _size.Height)</button>
+                                    }
+                                </div>
+                            </div>
+                        }
+                        <label class="switch"><input type="checkbox" id="mm-exp-transparent" checked="@_export.Transparent" @onchange="() => SetExportAsync(_export with { Transparent = !_export.Transparent })" /> Transparent background</label>
+                        <div class="field">
+                            <span class="field-label">Theme</span>
+                            <Select Id="mm-exp-theme" Value="_export.Theme" ValueChanged="(ExportTheme t) => SetExportAsync(_export with { Theme = t })" Options="ExportThemeOptions" AriaLabel="Export theme" />
+                        </div>
+                        <label class="field">
+                            <span class="field-label">File name</span>
+                            <span class="input-group"><Icon Name="file" Class="icon-sm" /><input id="mm-exp-name" aria-label="File name" value="@_exportName" @oninput="e => { _exportName = e.Value?.ToString() ?? string.Empty; _exportNameEdited = true; }" /><span class="mono mm-ext" id="mm-exp-ext">@DiagramNames.ExportExtension(_export.Format)</span></span>
+                        </label>
+                        <div class="row-wrap">
+                            <button class="btn btn-sm" id="mm-exp-copy-image" @onclick="() => CopyImageAsync(DialogOptions)"><Icon Name="image" Class="icon-sm" />Copy image</button>
+                            <button class="btn btn-sm" id="mm-exp-copy-svg" @onclick="() => CopySvgAsync(DialogOptions)"><Icon Name="braces" Class="icon-sm" />Copy SVG</button>
+                            <button class="btn btn-sm" id="mm-exp-copy-source" @onclick="CopySourceAsync"><Icon Name="copy" Class="icon-sm" />Copy source</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="dialog-foot">
+                <button class="btn" id="mm-exp-cancel" @onclick="CloseExport">Cancel</button>
+                <button class="btn btn-primary" id="mm-exp-go" @onclick="ExportFromDialogAsync"><Icon Name="download" Class="icon-sm" />Export @_export.Format.ToString().ToUpperInvariant()</button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_mdPick is { } pick)
+{
+    <div class="mm-overlay" id="mm-md-dlg" @onclick="() => _mdPick = null" @onkeydown="OnDialogKey">
+        <div class="dialog" role="dialog" aria-modal="true" aria-label="Choose a Mermaid block" @onclick:stopPropagation>
+            <div class="dialog-head"><Icon Name="file" /><h2>@pick.FileName has @pick.Blocks.Count Mermaid blocks</h2><button class="icon-btn" aria-label="Close" @onclick="() => _mdPick = null"><Icon Name="x" /></button></div>
+            <div class="dialog-body">
+                <div class="list mm-md-list">
+                    @for (var i = 0; i < pick.Blocks.Count; i++)
+                    {
+                        var index = i;
+                        var block = pick.Blocks[i];
+                        <button class="list-row mm-md-row" @onclick="() => PickBlockAsync(index)">
+                            <Icon Name="@KindIcon(MermaidSource.DetectKind(block.Source))" Class="icon-sm" />
+                            <span class="grow">@MermaidText.Block(index, block.Line, block.Source)</span>
+                            <span class="subtle mono">@FirstLineOf(block.Source)</span>
+                        </button>
+                    }
+                </div>
+            </div>
+            <div class="dialog-foot"><button class="btn" @onclick="() => _mdPick = null">Cancel</button></div>
+        </div>
+    </div>
+}
+
+@code {
+    private static readonly KeyChord _zoomWheel = new("Mod+Wheel");
+
+    private RenderFragment DrawerRow(DiagramSummary row) => __builder =>
+    {
+        var active = row.Id == _id && _open;
+        var dirty = active ? IsDirty : _draftIds.Contains(row.Id);
+        <div class="dg @(active ? "is-active" : null)" data-id="@row.Id" @key="row.Id" @onclick="() => OpenDiagramAsync(row.Id)">
+            <Icon Name="@KindIcon(row.Kind)" Class="icon-sm" />
+            <div class="grow">
+                <div class="nm">@DiagramNames.Display(row.Name)</div>
+                <div class="meta">@row.KindLabel · @RelativeTime.Format(row.UpdatedUtc, Now, Zone)</div>
+            </div>
+            @if (dirty)
+            {
+                <span class="dirty" title="Unsaved changes"></span>
+            }
+            <button class="icon-btn mm-delete" aria-label="Delete @DiagramNames.Display(row.Name)" data-tip="Delete" @onclick="() => DeleteAsync(row.Id)" @onclick:stopPropagation><Icon Name="trash" Class="icon-sm" /></button>
+        </div>
+    };
+}

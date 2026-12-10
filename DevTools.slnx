@@ -1,0 +1,18 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DevTools.AI/DevTools.AI.csproj" />
+    <Project Path="src/DevTools.Core/DevTools.Core.csproj" />
+    <Project Path="src/DevTools.Data/DevTools.Data.csproj" />
+    <Project Path="src/DevTools.Desktop/DevTools.Desktop.csproj" />
+    <Project Path="src/DevTools.UI/DevTools.UI.csproj" />
+    <Project Path="src/DevTools.Web/DevTools.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DevTools.AI.Tests/DevTools.AI.Tests.csproj" />
+    <Project Path="tests/DevTools.Core.Tests/DevTools.Core.Tests.csproj" />
+    <Project Path="tests/DevTools.Data.Tests/DevTools.Data.Tests.csproj" />
+    <Project Path="tests/DevTools.E2E/DevTools.E2E.csproj" />
+    <Project Path="tests/DevTools.UI.Tests/DevTools.UI.Tests.csproj" />
+    <Project Path="tests/DevTools.Web.Tests/DevTools.Web.Tests.csproj" />
+  </Folder>
+</Solution>

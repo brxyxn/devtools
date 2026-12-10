@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- AI and voice for the Daily Tracker: the IChatClient factory (Claude, OpenAI, Azure AI Foundry, local OpenAI-compatible servers), the tracker
+       functions the model calls, the capture and transcription queues, and local Whisper transcription. -->
+  <ItemGroup>
+    <!-- Hosted services (BackgroundService) and HttpClientFactory come with the shared ASP.NET Core framework. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.Extensions.AI" />
+    <PackageReference Include="Microsoft.Extensions.AI.OpenAI" />
+    <PackageReference Include="Anthropic" />
+    <PackageReference Include="Whisper.net" />
+    <PackageReference Include="Whisper.net.Runtime" />
+    <ProjectReference Include="..\DevTools.Core\DevTools.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Tests may shorten CaptureWorker's timeout (internal). DEV NOTE: like Go's export_test.go, without the file. -->
+    <InternalsVisibleTo Include="DevTools.AI.Tests" />
+  </ItemGroup>
+</Project>

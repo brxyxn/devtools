@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Tests for DevTools.AI: the tracker functions and the capture pipeline against a scripted model (no network),
+       plus an evaluation set that runs only on demand against a real provider. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\DevTools.AI\DevTools.AI.csproj" />
+    <PackageReference Include="Microsoft.Extensions.AI.Evaluation" />
+    <PackageReference Include="Microsoft.Extensions.AI.Evaluation.Quality" />
+    <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
+  </ItemGroup>
+</Project>

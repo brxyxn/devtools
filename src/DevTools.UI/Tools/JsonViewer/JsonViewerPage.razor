@@ -1,0 +1,315 @@
+@* JSON Viewer (v1.7.0). Layout from the JSON Viewer frames in the Penpot design: toolbar, search bar, tree (or Raw editor) +
+   inspector, status bar. State and actions live in JsonViewerPage.razor.cs.
+
+   DEV NOTE: the Raw editor is rendered always, at the same place, and only hidden in Tree view. Blazor keeps a
+   component alive while its position in the render tree stays the same (like a React element with a stable key),
+   so switching views never re-creates Monaco or re-sends a 10 MB text. *@
+@page "/tools/json-viewer"
+@using DevTools.Core.Json
+@using DevTools.Core.JsonViewer
+@using Microsoft.AspNetCore.Components.Web.Virtualization
+
+<ShellPage Tool="_tool" Actions="_actions" HasEditor />
+
+<HeadContent>
+    <link rel="stylesheet" href="@Assets["_content/devtools-ui/css/json-viewer.css"]" />
+</HeadContent>
+
+<div class="vw-page @(IsEmpty && !IsRaw ? "is-empty" : null)" data-view="@_mode">
+    <div class="toolbar">
+        <button class="btn btn-sm" @onclick="PasteAsync"><Icon Name="clipboard" Class="icon-sm" />Paste</button>
+        <button class="btn btn-sm" data-tip="Open file (@JsonViewerTool.OpenFileKeys.ToDisplayString(Platform))" @onclick="Js.OpenFileAsync"><Icon Name="file" Class="icon-sm" />Open file</button>
+        <button class="btn btn-sm" @onclick="ReadClipboardAsync"><Icon Name="clipboard" Class="icon-sm" />Clipboard</button>
+        <span class="vw-drop-hint hide-narrow"><Icon Name="upload" Class="icon-sm" />or drop a .json file anywhere</span>
+        <span class="spacer"></span>
+        <div class="seg" id="vw-view-seg" role="tablist" aria-label="View" data-tip="Switch view (@JsonViewerTool.ToggleViewKeys.ToDisplayString(Platform))">
+            <button role="tab" aria-selected="@(!IsRaw ? "true" : "false")" class="@(!IsRaw ? "is-on" : null)" @onclick="() => SetModeAsync(ViewerView.Tree)">Tree</button>
+            <button role="tab" aria-selected="@(IsRaw ? "true" : "false")" class="@(IsRaw ? "is-on" : null)" @onclick="() => SetModeAsync(ViewerView.Raw)">Raw</button>
+        </div>
+        @if (!IsRaw)
+        {
+            <button class="btn btn-sm btn-ghost" id="vw-expand-all" data-tip="Expand all (@JsonViewerTool.ExpandAllKeys.ToDisplayString(Platform))" aria-label="Expand all" @onclick="ExpandAllAsync"><Icon Name="chevron-down" Class="icon-sm" /><span class="hide-narrow">Expand all</span></button>
+            <button class="btn btn-sm btn-ghost" id="vw-collapse-all" data-tip="Collapse all (@JsonViewerTool.CollapseAllKeys.ToDisplayString(Platform))" aria-label="Collapse all" @onclick="CollapseAllAsync"><Icon Name="chevron-up" Class="icon-sm" /><span class="hide-narrow">Collapse all</span></button>
+        }
+        <span class="toolbar-sep"></span>
+        <button class="btn btn-sm btn-ghost btn-danger" id="vw-clear" data-tip="Clear (Undo available) · @JsonViewerTool.ClearKeys.ToDisplayString(Platform)" @onclick="ClearAsync"><Icon Name="trash" Class="icon-sm" />Clear</button>
+    </div>
+
+    <div class="vw-work">
+        @if (IsEmpty && !IsRaw && _loaded)
+        {
+            <div class="empty vw-empty" tabindex="-1">
+                <div class="empty-icon"><Icon Name="viewer" /></div>
+                <h3>Open any JSON to explore it as a tree</h3>
+                <p>API responses, config files, logs — keys are shown exactly as written, with types and sizes. Large files stay fast.</p>
+                <div class="row-wrap">
+                    <button class="btn btn-primary" @onclick="PasteAsync"><Icon Name="clipboard" Class="icon-sm" />Paste <Keys Chord="_pasteKeys" /></button>
+                    <button class="btn" @onclick="Js.OpenFileAsync"><Icon Name="file" Class="icon-sm" />Open file…</button>
+                    <button class="btn" @onclick="ReadClipboardAsync"><Icon Name="clipboard" Class="icon-sm" />Read clipboard</button>
+                    <button class="btn" @onclick="TypeInRawAsync"><Icon Name="edit" Class="icon-sm" />Type in Raw view</button>
+                    <button class="btn btn-ghost" id="vw-load-sample" @onclick="LoadSampleAsync"><Icon Name="sparkles" Class="icon-sm" />Load sample</button>
+                </div>
+                <div class="subtle vw-empty-hint"><Icon Name="upload" Class="icon-sm" /> Drop a .json, .jsonc or .txt file here</div>
+            </div>
+        }
+
+        @if (_build.Error is { } error)
+        {
+            <div class="callout callout-err" id="vw-error">
+                <Icon Name="alert-circle" />
+                <div class="grow">
+                    <div class="callout-title">@ViewerText.ErrorTitle(error)</div>
+                    @if (ViewerText.ErrorDetail(_build, System.Text.Encoding.UTF8.GetByteCount(_text)) is { } detail)
+                    {
+                        <div class="muted small" id="vw-error-detail">@detail</div>
+                    }
+                    <div class="row-wrap vw-callout-actions">
+                        <button class="btn btn-sm" id="vw-open-validator" @onclick="OpenInValidatorAsync"><Icon Name="validator" Class="icon-sm" />Open in Validator</button>
+                        <button class="btn btn-sm btn-ghost" id="vw-go-error" @onclick="GoToErrorAsync"><Icon Name="arrow-right" Class="icon-sm" />Go to @error.At</button>
+                    </div>
+                </div>
+            </div>
+        }
+
+        @if (ShowsTree)
+        {
+            <div class="vw-searchbar">
+                <div class="input-group">
+                    <Icon Name="search" Class="icon-sm" />
+                    <input id="vw-q" value="@_query" @oninput="OnQueryInput" @onkeydown="OnSearchKeyDownAsync" placeholder="Search keys and values" aria-label="Search keys and values" spellcheck="false" autocomplete="off" />
+                    @if (_query.Length > 0)
+                    {
+                        <span class="vw-match-count" id="vw-match-count">@ViewerText.MatchCount(Math.Max(0, _matchIndex), _search.MatchIds.Count)</span>
+                    }
+                    <button class="icon-btn vw-step" aria-label="Previous match" data-tip="Previous match (@JsonViewerTool.PreviousMatchKeys.ToDisplayString(Platform))" @onclick="() => MoveMatchAsync(-1)"><Icon Name="chevron-up" Class="icon-sm" /></button>
+                    <button class="icon-btn vw-step" aria-label="Next match" data-tip="Next match (@JsonViewerTool.NextMatchKeys.ToDisplayString(Platform))" @onclick="() => MoveMatchAsync(+1)"><Icon Name="chevron-down" Class="icon-sm" /></button>
+                </div>
+                <div class="seg" id="vw-scope" aria-label="Search in">
+                    <button class="@(_scope == SearchScope.KeysAndValues ? "is-on" : null)" @onclick="() => SetScopeAsync(SearchScope.KeysAndValues)">Keys + values</button>
+                    <button class="@(_scope == SearchScope.Keys ? "is-on" : null)" @onclick="() => SetScopeAsync(SearchScope.Keys)">Keys</button>
+                    <button class="@(_scope == SearchScope.Values ? "is-on" : null)" @onclick="() => SetScopeAsync(SearchScope.Values)">Values</button>
+                </div>
+                @if (_query.Length > 0 && _index is not null)
+                {
+                    <span class="vw-idx-note hide-narrow"><Icon Name="bolt" Class="icon-sm" />@ViewerText.SearchNote(_index.SizeBytes, _search.Elapsed)</span>
+                }
+            </div>
+        }
+
+        <div class="split vw-split @(IsEmpty && !IsRaw ? "is-hidden" : null)">
+            <div class="pane vw-main">
+                @if (ShowsTree)
+                {
+                    @TreeBox()
+                }
+                else if (!IsRaw && !HasError && _building)
+                {
+                    <div class="vw-building"><Icon Name="refresh" Class="icon-sm" />Building tree…</div>
+                }
+
+                <div class="editor vw-raw @(IsRaw || HasError ? null : "is-hidden")">
+                    <div class="editor-head">
+                        <Icon Name="file" Class="icon-sm" />
+                        <span class="name">@_fileName</span>
+                        @if (HasError)
+                        {
+                            <span class="badge badge-err"><span class="dot"></span>1 error</span>
+                        }
+                        <span class="subtle hide-narrow">Raw · editable · re-parsed on change</span>
+                        <span class="grow"></span>
+                        <button class="icon-btn" aria-label="Copy all" data-tip="Copy all" @onclick="CopyAllAsync"><Icon Name="copy" Class="icon-sm" /></button>
+                    </div>
+                    <div class="vw-editor-body">
+                        <CodeEditor @ref="_editor" Value="@_text" ValueChanged="OnRawChangedAsync" Language="json" Markers="Markers"
+                                    DebounceMs="RawDebounceMs" CursorChanged="OnCursorChanged" Replaced="OnReplaced" AriaLabel="Raw JSON" Class="vw-code" />
+                    </div>
+                    <div class="editor-foot">
+                        <span id="vw-cursor">Ln @_cursor.Line, Col @_cursor.Column</span>
+                        <span>UTF-8</span>
+                        <span>@(JsonFormatter.DetectNewLine(_text) == "\r\n" ? "CRLF" : "LF")</span>
+                        <span class="push">@JsonFormatter.DetectIndent(_text).Label.ToLowerInvariant().Replace("tabs", "Tabs")</span>
+                    </div>
+                </div>
+            </div>
+
+            @if (!HasError && _index is not null)
+            {
+                <div class="divider vw-divider" title="Drag to resize · double-click to reset"><span class="grip"></span></div>
+                <div class="pane side vw-side">
+                    @Inspector()
+                </div>
+            }
+        </div>
+        <div class="vw-drop-overlay"><Icon Name="upload" /> Drop to open</div>
+    </div>
+
+    <div class="statusbar">
+        @if (_restored)
+        {
+            <span id="vw-restored"><Icon Name="history" Class="icon-sm" />Restored from last session</span>
+        }
+        @if (!IsEmpty)
+        {
+            <span class="hide-narrow" id="vw-status-file">@_fileName · @ViewerText.Size(System.Text.Encoding.UTF8.GetByteCount(_text))</span>
+        }
+        @if (_building)
+        {
+            <span id="vw-status"><Icon Name="refresh" Class="icon-sm" />Building tree…</span>
+        }
+        else if (_build.Error is { } statusError)
+        {
+            <span class="err" id="vw-status"><Icon Name="alert-circle" Class="icon-sm" />Invalid JSON at @statusError.At</span>
+        }
+        else if (_index is not null)
+        {
+            <span class="ok" id="vw-status"><Icon Name="check-circle" Class="icon-sm" />Parsed in @ViewerText.Duration(_build.Elapsed)</span>
+        }
+        @if (_tooLargeToSave)
+        {
+            <span class="warn">Too large to restore next time</span>
+        }
+        @if (_index is not null && !HasError)
+        {
+            <span class="push hide-narrow" id="vw-summary">@ViewerText.StatusSummary(_index, _query.Length > 0 ? _search.MatchIds.Count : null)</span>
+        }
+    </div>
+</div>
+
+@code {
+    private static readonly KeyChord _pasteKeys = new("Mod+V");
+
+    private RenderFragment TreeBox() => __builder =>
+    {
+        var index = _index!;
+        var current = _matchIndex >= 0 && _matchIndex < _search.MatchIds.Count ? _search.MatchIds[_matchIndex] : -1;
+        <div class="vw-treebox">
+            <div class="editor-head">
+                <Icon Name="viewer" Class="icon-sm" /><span class="name" id="vw-tree-name">@_fileName</span>
+                <span class="subtle hide-narrow" id="vw-tree-head">@ViewerText.TreeHead(index)</span>
+                <span class="grow"></span>
+                <span class="badge" id="vw-readonly" data-tip="This view never changes your data"><Icon Name="lock" Class="icon-sm" />Read-only</span>
+            </div>
+            <div class="vw-tree" role="tree" aria-label="JSON tree" tabindex="0"
+                 aria-activedescendant="@(_selected >= 0 ? $"vw-n-{_selected}" : null)" @onkeydown="OnTreeKeyDownAsync">
+                <Virtualize Items="_rows" ItemSize="RowHeight" OverscanCount="20" Context="id">
+                    @Row(index, id, current)
+                </Virtualize>
+            </div>
+        </div>
+    };
+
+    private RenderFragment Row(JsonDocumentIndex index, int id, int current) => __builder =>
+    {
+        var node = index.Nodes[id];
+        var container = node.IsContainer;
+        var open = container && _expanded.Contains(id);
+        var isMatch = _matchSet.Contains(id);
+        var keyQuery = isMatch && _scope != SearchScope.Values ? _query : null;
+        var valueQuery = isMatch && _scope != SearchScope.Keys ? _query : null;
+        var parentIsArray = node.Parent >= 0 && index.Nodes[node.Parent].Kind == JsonNodeKind.Array;
+        <div id="vw-n-@id" class="vw-row @(id == _selected ? "is-sel" : null) @(container && !open ? "is-closed" : null) @(id == current ? "is-cur" : null)"
+             style="--d:@node.Depth" role="treeitem" aria-level="@(node.Depth + 1)" aria-selected="@(id == _selected ? "true" : "false")"
+             aria-expanded="@(container && node.ChildCount > 0 ? (open ? "true" : "false") : null)" @onclick="() => OnRowClickAsync(id)">
+            @if (container && node.ChildCount > 0)
+            {
+                <button class="vw-tw" tabindex="-1" aria-label="@(open ? "Collapse" : "Expand")" @onclick="() => ToggleAsync(id)" @onclick:stopPropagation="true"><Icon Name="chevron-down" Class="icon-sm" /></button>
+            }
+            else
+            {
+                <span class="vw-tw is-leaf"></span>
+            }
+            @if (id == 0)
+            {
+                <span class="vw-idx">$</span>
+            }
+            else if (parentIsArray)
+            {
+                <span class="vw-idx">@node.Index</span>
+            }
+            else
+            {
+                <span class="vw-k">@Segments(RowText.Segments(index.KeyOf(id), escapes: false, keyQuery))</span>
+            }
+            @if (!container)
+            {
+                <span class="vw-v @ValueClass(node.Kind)">@Segments(RowText.Segments(RowText.Clip(index.RawSpan(id)), node.Kind == JsonNodeKind.String, valueQuery))</span>
+            }
+            <span class="vw-tb @(node.Kind == JsonNodeKind.Object ? "t-obj" : node.Kind == JsonNodeKind.Array ? "t-arr" : null)">@JsonNodeDescriber.Badge(node)</span>
+            @if (container && !open && _search.MatchesUnder.TryGetValue(id, out var under))
+            {
+                <span class="vw-mc">@ViewerText.MatchBadge(under)</span>
+            }
+            @if (container)
+            {
+                <span class="vw-sz">@ViewerText.Size(index.RawBytes(id))</span>
+            }
+        </div>
+    };
+
+    private static string ValueClass(JsonNodeKind kind) => kind switch
+    {
+        JsonNodeKind.String => "tk-str",
+        JsonNodeKind.Number => "tk-num",
+        _ => "tk-kw",
+    };
+
+    private static RenderFragment Segments(IReadOnlyList<RowSegment> segments) => __builder =>
+    {
+        foreach (var s in segments)
+        {
+            switch (s.Style)
+            {
+                case SegmentStyle.Escape:
+                    <span class="vw-esc">@s.Text</span>
+                    break;
+                case SegmentStyle.Mark:
+                    <mark>@s.Text</mark>
+                    break;
+                default:
+                    @s.Text
+                    break;
+            }
+        }
+    };
+
+    private RenderFragment Inspector() => __builder =>
+    {
+        var details = Details;
+        <div class="panel" id="vw-inspector">
+            <div class="panel-head"><span class="title">Selected node</span><span class="grow"></span><span class="badge" id="vw-ins-badge">@details?.TypeBadge</span></div>
+            <div class="panel-body stack vw-ins-body">
+                @if (details is null)
+                {
+                    <div class="muted small">Select a node in the tree.</div>
+                }
+                else
+                {
+                    <div>
+                        <div class="vw-ins-label">Path</div>
+                        <div class="vw-pathbox" id="vw-path">@SelectedPath</div>
+                        <div class="row-wrap vw-path-fmt">
+                            <div class="seg" id="vw-path-fmt" aria-label="Path format">
+                                <button class="@(_pathStyle == PathStyle.JsonPath ? "is-on" : null)" @onclick="() => SetPathStyle(PathStyle.JsonPath)">JSONPath</button>
+                                <button class="@(_pathStyle == PathStyle.JavaScript ? "is-on" : null)" @onclick="() => SetPathStyle(PathStyle.JavaScript)">JS</button>
+                                <button class="@(_pathStyle == PathStyle.Jq ? "is-on" : null)" @onclick="() => SetPathStyle(PathStyle.Jq)">jq</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div>
+                        <div class="vw-ins-label">Value</div>
+                        <pre class="vw-valbox" id="vw-value">@details.ValuePreview</pre>
+                        <div class="subtle vw-type-line" id="vw-type-line">@details.TypeLine</div>
+                    </div>
+                    <div class="row-wrap">
+                        <button class="btn btn-sm btn-primary" id="vw-copy-value" @onclick="CopyValueAsync"><Icon Name="copy" Class="icon-sm" />Copy value <Keys Chord="JsonViewerTool.CopyValueKeys" /></button>
+                        <button class="btn btn-sm" id="vw-copy-path" @onclick="CopyPathAsync"><Icon Name="link" Class="icon-sm" />Copy path <Keys Chord="JsonViewerTool.CopyPathKeys" /></button>
+                    </div>
+                }
+            </div>
+        </div>
+        <div class="callout vw-note">
+            <Icon Name="lock" Class="icon-sm muted" />
+            <div class="muted small grow">This view never reorders arrays or rewrites your JSON. Strings keep their escapes (<span class="mono">\n</span>, <span class="mono">\"</span>) exactly as in the source.</div>
+        </div>
+    };
+}

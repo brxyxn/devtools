@@ -1,0 +1,36 @@
+using System.Net.Http;
+
+namespace Shop.Orders;
+
+public sealed class OrderService(HttpClient http, ILogger<OrderService> log)
+{
+    private const int MaxRetries = 3;
+
+    public async Task<Order?> GetAsync(string id, CancellationToken ct)
+    {
+        log.LogInformation("Loading order {Id}", id);
+        var response = await http.GetAsync($"orders/{id}", ct);
+        if (!response.IsSuccessStatusCode)
+        {
+            return null;
+        }
+
+        return await response.Content.ReadFromJsonAsync<Order>(ct);
+    }
+
+    public async Task CancelAsync(string id, CancellationToken ct)
+    {
+        log.LogInformation("Cancelling order {Id}", id);
+        var response = await http.DeleteAsync($"orders/{id}", ct);
+        response.EnsureSuccessStatusCode();
+    }
+
+    public async Task<IReadOnlyList<Order>> ListAsync(int page, CancellationToken ct)
+    {
+        var response = await http.GetAsync($"orders?page={page}", ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<List<Order>>(ct) ?? [];
+    }
+
+    private static bool UseLegacyTax => true;
+}

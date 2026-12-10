@@ -1,0 +1,41 @@
+# Weekly update pull requests, grouped so one week brings a handful of pull requests, not dozens.
+# Security updates are separate: they arrive as soon as an advisory is published (Settings → Advanced Security).
+version: 2
+updates:
+  # Directory.Packages.props (central package versions) and dotnet-tools.json.
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      microsoft:
+        patterns: ["Microsoft.*", "System.*"]
+      test:
+        patterns: ["xunit*", "bunit", "Microsoft.Playwright"]
+    ignore:
+      # The Velopack library must match the vpk CLI that release.yml installs (VPK_VERSION). Update both by hand.
+      - dependency-name: Velopack
+
+  # Monaco, Mermaid, jsPDF and Vite, bundled during `dotnet build`.
+  - package-ecosystem: npm
+    directory: /src/DevTools.UI
+    schedule:
+      interval: weekly
+    groups:
+      frontend:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # Base images in the Dockerfile.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly

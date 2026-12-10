@@ -1,0 +1,14 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <!-- EF Core + SQLite: the DbContext, migrations, the stores behind the Core interfaces (settings, secrets,
+       tool state), and startup backup + migration. -->
+  <ItemGroup>
+    <!-- DEV NOTE: Data Protection (secret encryption) and hosted services live in the ASP.NET Core shared
+         framework, which the app always runs on, so reference the framework rather than single NuGet packages. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <!-- Only for `dotnet ef` at design time. PrivateAssets=all keeps it out of the app and out of projects that
+         reference this one (like a devDependency in package.json). -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+    <ProjectReference Include="..\DevTools.Core\DevTools.Core.csproj" />
+  </ItemGroup>
+</Project>

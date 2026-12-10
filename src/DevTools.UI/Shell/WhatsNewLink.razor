@@ -1,0 +1,20 @@
+@* "What's new": the new release's GitHub page. In a browser tab it is a normal link (new tab). In the desktop window a
+   link would replace the app's page, so the server opens it in the default browser instead. *@
+@inject IUpdateService Updates
+@inject AppInfo App
+
+@if (Updates.State.ReleaseUrl is { } url)
+{
+    @if (App.Channel == AppChannel.Desktop)
+    {
+        <button class="btn btn-sm btn-ghost @Class" @onclick="Updates.OpenReleaseNotes">What’s new<Icon Name="external" Class="icon-sm" /></button>
+    }
+    else
+    {
+        <a class="btn btn-sm btn-ghost @Class" href="@url" target="_blank" rel="noopener noreferrer">What’s new<Icon Name="external" Class="icon-sm" /></a>
+    }
+}
+
+@code {
+    [Parameter] public string? Class { get; set; }
+}

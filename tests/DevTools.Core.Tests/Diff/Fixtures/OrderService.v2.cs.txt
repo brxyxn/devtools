@@ -1,0 +1,36 @@
+using System.Net.Http;
+using System.Net.Http.Json;
+
+namespace Shop.Orders;
+
+public sealed class OrderService(HttpClient http, ILogger<OrderService> log)
+{
+    private const int MaxRetries = 5;
+
+    public async Task<Order?> GetAsync(string id, CancellationToken ct)
+    {
+        log.LogInformation("Loading order {Id}", id);
+        var response = await http.GetAsync($"orders/{id}", ct);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<Order>(ct);
+    }
+
+    public async Task CancelAsync(string id, CancellationToken ct)
+    {
+        log.LogInformation("Cancelling order {Id}", id);
+        var response = await http.DeleteAsync($"orders/{id}", ct);
+        response.EnsureSuccessStatusCode();
+    }
+
+    public async Task<IReadOnlyList<Order>> ListAsync(int page, int size, CancellationToken ct)
+    {
+        var response = await http.GetAsync($"orders?page={page}&size={size}", ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<List<Order>>(ct) ?? [];
+    }
+}

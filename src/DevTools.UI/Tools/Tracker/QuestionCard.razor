@@ -1,0 +1,94 @@
+@* v1.12.0: one follow-up question at a time (the Daily Tracker frames in the Penpot design, states "v1.12 Question 1/2" and "2/2").
+   Head "Question k of N" with progress dots (left out for a single question), the question, 2–4 option buttons and
+   "Or type your own answer below" with Skip. Keys: ↑ from an empty composer lands on the last option, ↑/↓ move
+   between options and back to the composer, Enter (the button's own click) picks. No number shortcuts: Alt+1–Alt+0
+   are the shell's "go to tool" keys. *@
+@implements IDisposable
+@using DevTools.Core.Tracker
+
+<div class="ask" id="question-card" data-question="@(Index + 1)" data-count="@Count" role="group" aria-label="@AriaLabel">
+    @if (Count > 1)
+    {
+        <div class="ask-head">
+            Question @(Index + 1) of @Count
+            <span class="ask-dots" aria-hidden="true">
+                @for (var i = 0; i < Count; i++)
+                {
+                    <i class="@(i <= Index ? "on" : null)"></i>
+                }
+            </span>
+        </div>
+    }
+    <div class="ask-q">@Question.Question</div>
+    <div class="ask-opts">
+        @for (var i = 0; i < Question.Options.Count; i++)
+        {
+            // DEV NOTE: the loop variable is copied first: a lambda captures the variable itself, so without the copy
+            // every button would see the final value of i (the same trap as a Go closure over a loop variable before 1.22).
+            var n = i;
+            var option = Question.Options[n];
+            <button class="opt" data-opt="@n" @ref="_options[n]" @onclick="() => OnAnswer.InvokeAsync(new FollowUpAnswer(Option: n))" @onkeydown="e => OnOptionKeyAsync(e, n)">
+                <span class="n">@(n + 1)</span><span class="l">@option.Label</span>
+                @if (option.Detail is { } detail)
+                {
+                    <span class="d">@detail</span>
+                }
+            </button>
+        }
+    </div>
+    <div class="ask-foot">
+        <Icon Name="edit" Class="icon-sm" />Or type your own answer below<span class="grow"></span>
+        <button class="btn btn-sm btn-ghost" id="skip-question" @onclick="() => OnAnswer.InvokeAsync(FollowUpAnswer.Skip)">Skip</button>
+    </div>
+</div>
+
+@code {
+    [CascadingParameter] public TrackerPage Page { get; set; } = default!;
+
+    [Parameter, EditorRequired] public FollowUpQuestion Question { get; set; } = default!;
+
+    /// <summary>0-based position of this question in its round.</summary>
+    [Parameter] public int Index { get; set; }
+
+    /// <summary>How many questions the round has.</summary>
+    [Parameter] public int Count { get; set; } = 1;
+
+    [Parameter] public EventCallback<FollowUpAnswer> OnAnswer { get; set; }
+
+    // DEV NOTE: ElementReference is Blazor's handle on a rendered DOM element (React: a ref's .current), used here only
+    // to move focus. FollowUps.MaxOptions is the most buttons a card can have.
+    private readonly ElementReference[] _options = new ElementReference[FollowUps.MaxOptions];
+
+    private string AriaLabel => Count > 1 ? $"Question {Index + 1} of {Count}" : "Question";
+
+    // The composer's ↑ reaches the open card through the page (they are in different branches of the tree).
+    protected override void OnInitialized() => Page.Question = this;
+
+    /// <summary>↑ from an empty composer: focus the last option.</summary>
+    public ValueTask FocusLastAsync() => _options[Question.Options.Count - 1].FocusAsync();
+
+    // tracker.js stops the arrow keys' default (scrolling the panel) on .opt buttons; the focus move happens here.
+    private async Task OnOptionKeyAsync(KeyboardEventArgs e, int n)
+    {
+        switch (e.Key)
+        {
+            case "ArrowUp":
+                await _options[Math.Max(0, n - 1)].FocusAsync();
+                break;
+            case "ArrowDown" when n + 1 < Question.Options.Count:
+                await _options[n + 1].FocusAsync();
+                break;
+            case "ArrowDown":
+                await Page.FocusComposerAsync();
+                break;
+        }
+    }
+
+    public void Dispose()
+    {
+        if (Page.Question == this)
+        {
+            Page.Question = null;
+        }
+    }
+}

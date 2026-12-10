@@ -1,0 +1,42 @@
+@* "Add a task without AI…" (N, Ctrl+N in the desktop window, or Add manually): Enter adds and keeps the row open for the
+   next one, Esc closes. *@
+@inject TrackerInterop Js
+@inject ShellState Shell
+
+<div class="quick-add">
+    <Icon Name="plus" Class="icon-sm" />
+    <input id="quick-add" placeholder="Add a task without AI…" aria-label="New task" autocomplete="off"
+           @bind="_title" @bind:event="oninput" @onkeydown="OnKeyDown" />
+    <Keys Chord="Hint" />
+</div>
+
+@code {
+    // The desktop window shows Ctrl+N (⌘N); a browser tab keeps N, because browsers own Ctrl+N (v1.14.0).
+    private KeyChord Hint => Shell.DesktopKeyboard ? DesktopKeyboard.New : TrackerTool.NewTaskKeys;
+
+    [CascadingParameter] public TrackerPage Page { get; set; } = default!;
+
+    private string _title = "";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender || Page.TakeQuickAddFocus())
+        {
+            await Js.FocusAsync("#quick-add");
+        }
+    }
+
+    private async Task OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            var title = _title;
+            _title = "";
+            await Page.QuickAddAsync(title);
+        }
+        else if (e.Key == "Escape")
+        {
+            Page.CloseQuickAdd();
+        }
+    }
+}

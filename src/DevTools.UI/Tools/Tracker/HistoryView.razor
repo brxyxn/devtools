@@ -1,0 +1,97 @@
+@* History: collapsible past days, newest first, with counts and a done / carried / blocked bar; search over title,
+   ticket and tags; range Last 14 days / This month / All. *@
+@using System.Globalization
+@using DevTools.Core.Tracker
+
+<section data-view="history">
+    <div class="view-head">
+        <h2>History</h2>
+        <span class="grow"></span>
+        <div class="input-group history-search">
+            <Icon Name="search" Class="icon-sm" />
+            <input id="history-search" placeholder="Search items, tickets, tags…" aria-label="Search history"
+                   value="@Page.HistorySearch" @oninput="OnSearch" />
+        </div>
+        <Select Id="history-range" Value="Page.Range" ValueChanged="(HistoryRange range) => Page.SetRangeAsync(range)"
+                Options="_ranges" AriaLabel="Range" />
+    </div>
+
+    @if (Page.History.Count == 0)
+    {
+        <div class="empty">
+            <div class="empty-icon"><Icon Name="history" /></div>
+            <h3>@(string.IsNullOrWhiteSpace(Page.HistorySearch) ? "No earlier days yet" : "Nothing matches")</h3>
+            <p>@(string.IsNullOrWhiteSpace(Page.HistorySearch) ? "Days before today appear here once you have tracked something." : "Try a ticket key, a tag or another word, or a longer range.")</p>
+        </div>
+    }
+
+    @foreach (var (day, index) in Page.History.Select((d, i) => (d, i)))
+    {
+        var open = _open.TryGetValue(day.Day, out var o) ? o : index == 0 || !string.IsNullOrWhiteSpace(Page.HistorySearch);
+        <div class="day @(open ? "is-open" : null)" data-day="@day.Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)">
+            <button class="day-head" aria-expanded="@(open ? "true" : "false")" @onclick="() => _open[day.Day] = !open">
+                <Icon Name="@(open ? "chevron-down" : "chevron-right")" Class="icon-sm subtle" />
+                <b>@day.Day.ToString("ddd d MMM", CultureInfo.InvariantCulture)</b>
+                <span class="muted">@Summary(day)</span>
+                <span class="grow"></span>
+                <span class="bar" aria-hidden="true">
+                    <span style="width:@Pct(day.Done, day.Total)%;background:var(--ok)"></span>
+                    <span style="width:@Pct(day.Blocked, day.Total)%;background:var(--err)"></span>
+                    <span style="width:@Pct(day.Carried, day.Total)%;background:var(--warn)"></span>
+                </span>
+            </button>
+            @if (open)
+            {
+                <div class="list">
+                    @foreach (var item in day.Items)
+                    {
+                        <div class="list-row">
+                            <span class="st st-mini @TodayView.StatusClass(item.Status)"></span>
+                            <span class="grow">@item.Title</span>
+                            @if (item.TicketKey is { } key)
+                            {
+                                <span class="chip">@key</span>
+                            }
+                        </div>
+                    }
+                    @foreach (var item in day.CarriedOn)
+                    {
+                        <div class="list-row">
+                            <span class="st st-mini @TodayView.StatusClass(item.Status)"></span>
+                            <span class="grow">@item.Title <span class="age">→ carried</span></span>
+                            @if (item.TicketKey is { } key)
+                            {
+                                <span class="chip">@key</span>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    [CascadingParameter] public TrackerPage Page { get; set; } = default!;
+
+    private readonly Dictionary<DateOnly, bool> _open = [];
+
+    private Task OnSearch(ChangeEventArgs e) => Page.SetHistorySearchAsync(e.Value?.ToString() ?? "");
+
+    private static readonly SelectOption<HistoryRange>[] _ranges =
+        [new(HistoryRange.Last14Days, "Last 14 days"), new(HistoryRange.ThisMonth, "This month"), new(HistoryRange.All, "All")];
+
+    private static string Summary(HistoryDay day)
+    {
+        var text = $"{day.Total} {(day.Total == 1 ? "item" : "items")} · {day.Done} done";
+        if (day.Blocked > 0)
+        {
+            text += $" · {day.Blocked} blocked";
+        }
+
+        return text;
+    }
+
+    private static string Pct(int part, int total) =>
+        total == 0 ? "0" : (part * 100.0 / total).ToString("0.#", CultureInfo.InvariantCulture);
+}

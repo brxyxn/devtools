@@ -1,0 +1,296 @@
+@* UUID Generator (v1.5.0). Layout from the UUID Generator frames in the Penpot design: toolbar (version, count, Generate, paste to decode),
+   Generator panel (format options + virtualised list) | Decode panel, status bar. State and actions live in
+   UuidPage.razor.cs. *@
+@page "/tools/uuid"
+@using DevTools.Core.Uuid
+@using Microsoft.AspNetCore.Components.Web.Virtualization
+
+<ShellPage Tool="_tool" Actions="_actions" />
+
+<HeadContent>
+    <link rel="stylesheet" href="@Assets["_content/devtools-ui/css/uuid.css"]" />
+</HeadContent>
+
+<SectionContent SectionName="page-actions">
+    <button class="btn btn-sm btn-ghost hide-narrow" id="uu-clear" data-tip="Clear generated list (Undo available)" @onclick="ClearAsync"><Icon Name="trash" Class="icon-sm" />Clear</button>
+</SectionContent>
+
+<div class="uu-page">
+    <div class="toolbar">
+        <div class="seg" id="uu-version" role="group" aria-label="UUID version">
+            <button class="@On(_version == UuidVersion.V4)" aria-pressed="@Pressed(_version == UuidVersion.V4)" @onclick="() => SetVersionAsync(UuidVersion.V4)">v4 · random</button>
+            <button class="@On(_version == UuidVersion.V7)" aria-pressed="@Pressed(_version == UuidVersion.V7)" @onclick="() => SetVersionAsync(UuidVersion.V7)">v7 · time-ordered</button>
+        </div>
+        <label class="uu-count-label">
+            <span class="muted">Count</span>
+            <input class="input uu-count mono @(CountValid ? null : "is-invalid")" id="uu-count" type="number" min="1" max="10000" inputmode="numeric"
+                   value="@_countText" @oninput="OnCountInput" @onchange="OnCountChangedAsync" aria-invalid="@(CountValid ? "false" : "true")"
+                   aria-describedby="@(CountValid ? null : "uu-count-error")" />
+        </label>
+        @if (!CountValid)
+        {
+            <span class="field-error" id="uu-count-error">@UuidText.CountError</span>
+        }
+        <button class="btn btn-primary btn-sm" id="uu-generate" disabled="@(!CountValid)" @onclick="GenerateAsync"><Icon Name="refresh" Class="icon-sm" />Generate <span class="hide-narrow"><Keys Chord="UuidTool.GenerateKeys" /></span></button>
+        <span class="toolbar-sep hide-narrow"></span>
+        <button class="btn btn-sm" id="uu-paste" data-tip="Read clipboard into Decode (@UuidTool.DecodeClipboardKeys.ToDisplayString(Platform))" @onclick="DecodeClipboardAsync"><Icon Name="clipboard" Class="icon-sm" />Paste to decode</button>
+        <span class="spacer"></span>
+        <span class="uu-drop-hint hide-narrow"><Icon Name="upload" Class="icon-sm" />Drop a .txt / .csv to validate many</span>
+    </div>
+
+    <div class="uu-scroll">
+        <div class="uu">
+            @* ===== generator ===== *@
+            <section class="panel uu-gen" aria-label="Generator">
+                <div class="panel-head"><span class="title">Format</span><span class="grow"></span><span class="subtle uu-xs">applies live</span></div>
+                <div class="panel-body uu-opts">
+                    <div class="field">
+                        <span class="field-label">Case</span>
+                        <div class="seg" id="uu-case" role="group" aria-label="Case">
+                            <button class="@On(!_format.Upper)" aria-pressed="@Pressed(!_format.Upper)" @onclick="() => SetUpper(false)">lowercase</button>
+                            <button class="@On(_format.Upper)" aria-pressed="@Pressed(_format.Upper)" @onclick="() => SetUpper(true)">UPPERCASE</button>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <span class="field-label">Wrap</span>
+                        <div class="seg" id="uu-wrap" role="group" aria-label="Wrap">
+                            @foreach (var (wrap, label) in _wraps)
+                            {
+                                <button class="@On(_format.Wrap == wrap)" aria-pressed="@Pressed(_format.Wrap == wrap)" @onclick="() => SetWrap(wrap)">@label</button>
+                            }
+                        </div>
+                    </div>
+                    <label class="switch uu-hyphens">
+                        <input type="checkbox" id="uu-hyphens" checked="@_format.Hyphens" @onchange="ToggleHyphens" /> Hyphens
+                    </label>
+                    <div class="field">
+                        <span class="field-label">Copy-all separator</span>
+                        <Select Value="_separator" ValueChanged="(CopySeparator s) => SetSeparator(s)" Options="_separators" Id="uu-separator" AriaLabel="Copy-all separator" Class="uu-separator" />
+                    </div>
+                </div>
+
+                @if (_list.Length > 0)
+                {
+                    <div class="panel-head uu-list-head">
+                        <span class="title" id="uu-list-title">@UuidText.ListHead(_list.Length, _listVersion)</span>
+                        <span class="grow"></span>
+                        <button class="btn btn-sm btn-ghost" id="uu-download" data-tip="Download .txt (@UuidTool.DownloadKeys.ToDisplayString(Platform))" @onclick="DownloadAsync"><Icon Name="download" Class="icon-sm" /><span class="hide-narrow">.txt</span></button>
+                        <button class="btn btn-sm" id="uu-copy-all" @onclick="CopyAllAsync"><Icon Name="copy" Class="icon-sm" />Copy all <span class="hide-narrow"><Keys Chord="UuidTool.CopyAllKeys" /></span></button>
+                    </div>
+                    <div class="uu-list" id="uu-list" role="list" aria-label="Generated UUIDs">
+                        @* DEV NOTE: <Virtualize> is Blazor's react-window: only the rows in view (plus a few) are in the DOM, and
+                           spacer divs stand in for the rest, so 10,000 rows scroll smoothly. ItemSize is the row height the
+                           spacers are computed from before rows are measured. *@
+                        <Virtualize Items="_list" ItemSize="30" OverscanCount="10" Context="row">
+                            <div class="uu-row" role="listitem" @key="row.Index">
+                                <span class="n">@(row.Index + 1)</span>
+                                @{ var parts = UuidFormatter.Parts(row.Value, _format); }
+                                <span class="v">@parts.Prefix<span class="@(_listVersion == UuidVersion.V7 ? "ts" : null)">@parts.Head</span>@parts.Separator<span class="ver">@parts.Version</span>@parts.Tail@parts.Suffix</span>
+                                <button class="icon-btn" aria-label="Copy UUID @(row.Index + 1)" data-tip="Copy" @onclick="() => CopyRowAsync(row.Value)"><Icon Name="copy" Class="icon-sm" /></button>
+                            </div>
+                        </Virtualize>
+                    </div>
+                }
+                else
+                {
+                    <div class="panel-body uu-empty-body">
+                        <div class="empty" id="uu-empty">
+                            <div class="empty-icon"><Icon Name="uuid" /></div>
+                            <h3>No UUIDs yet</h3>
+                            <p>Pick v4 (random) or v7 (sortable by creation time — good for database keys), set a count, and generate.</p>
+                            <div class="row-wrap">
+                                @* The primary button makes one UUID (and sets Count to 1); the secondary one makes the current count,
+                                   like Ctrl+Enter. It is hidden when it would do the same thing, or when the count is invalid. *@
+                                <button class="btn btn-primary" id="uu-empty-generate" @onclick="GenerateOneAsync"><Icon Name="refresh" Class="icon-sm" />Generate</button>
+                                @if (CountValid && _count != 1)
+                                {
+                                    <button class="btn" id="uu-empty-many" @onclick="GenerateAsync">Generate @UuidText.Thousands(_count) <Keys Chord="UuidTool.GenerateKeys" /></button>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                }
+            </section>
+
+            @* ===== decode ===== *@
+            <section class="panel uu-dec" aria-label="Decode">
+                <div class="panel-head"><Icon Name="search" Class="icon-sm" /><span class="title">Decode</span></div>
+                <div class="panel-body stack uu-dec-body">
+                    <div class="row">
+                        <div class="input-group grow mono @(_decode is UuidDecodeResult.Invalid ? "is-invalid" : null)" id="uu-decode-group">
+                            <Icon Name="hash" Class="icon-sm" />
+                            <input @ref="_decodeInput" id="uu-decode" aria-label="UUID to decode" spellcheck="false" autocomplete="off"
+                                   placeholder="@DecodePlaceholder"
+                                   value="@_decodeText" @oninput="OnDecodeInput" />
+                        </div>
+                        <button class="icon-btn" id="uu-clipboard" data-tip="Read clipboard (@UuidTool.DecodeClipboardKeys.ToDisplayString(Platform))" aria-label="Read clipboard" @onclick="DecodeClipboardAsync"><Icon Name="clipboard" /></button>
+                    </div>
+
+                    @if (_bulk is { } bulk)
+                    {
+                        <div class="uu-bulk" id="uu-bulk">
+                            <div class="row-wrap">
+                                <span class="badge @(bulk.Result.Invalid == 0 ? "badge-ok" : "badge-warn")" id="uu-bulk-summary">@UuidText.BulkSummary(bulk.Result)</span>
+                                <span class="subtle uu-xs mono">@bulk.Name</span>
+                            </div>
+                            @if (bulk.Result.FirstInvalid.Count > 0)
+                            {
+                                <ul class="uu-bulk-list" id="uu-bulk-list">
+                                    @foreach (var (line, value, reason) in bulk.Result.FirstInvalid)
+                                    {
+                                        <li>Line @line: <code>@value</code> — @reason</li>
+                                    }
+                                </ul>
+                                @if (bulk.Result.Invalid > bulk.Result.FirstInvalid.Count)
+                                {
+                                    <div class="subtle uu-xs">First @bulk.Result.FirstInvalid.Count of @UuidText.Thousands(bulk.Result.Invalid) invalid entries shown.</div>
+                                }
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        @switch (_decode)
+                        {
+                            case UuidDecodeResult.Ok ok:
+                                <div id="uu-result">
+                                    <div class="row-wrap uu-badges">
+                                        <span class="badge badge-ok" id="uu-valid"><Icon Name="check" Class="icon-sm" />Valid UUID</span>
+                                        @if (ok.Special != UuidSpecial.None)
+                                        {
+                                            <span class="badge badge-accent" id="uu-version-badge">@(ok.Special == UuidSpecial.Nil ? "Nil UUID" : "Max UUID")</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge badge-accent" id="uu-version-badge">@UuidText.VersionBadge(ok.Version)</span>
+                                        }
+                                    </div>
+                                    @if (ok.Special == UuidSpecial.None)
+                                    {
+                                        var hex = ok.Value.ToString("N");
+                                        <div class="uu-kv" id="uu-kv">
+                                            @if (ok.Timestamp is { } ts)
+                                            {
+                                                <div class="k">Timestamp</div>
+                                                <div>
+                                                    <div class="big" id="uu-utc">@UuidText.Utc(ts.Utc)</div>
+                                                    <div class="subtle uu-xs" id="uu-local">@UuidTimeText.LocalLine(ts.Utc, Clock)</div>
+                                                </div>
+                                                @if (ts.UnixMs is { } ms)
+                                                {
+                                                    <div class="k">Unix ms</div>
+                                                    <div class="mono" id="uu-unix">@ms <span class="subtle">· 0x@(ms.ToString("x12"))</span></div>
+                                                }
+                                            }
+                                            <div class="k">Version</div>
+                                            <div class="mono" id="uu-ver">@ok.Version <span class="subtle">(bits 48–51 = @Convert.ToString(ok.Version, 2).PadLeft(4, '0'))</span></div>
+                                            <div class="k">Variant</div>
+                                            <div class="mono" id="uu-variant">@VariantName(ok.Variant) <span class="subtle">@VariantBits(ok.Variant, hex[16])</span></div>
+                                            @if (ok.RandA is not null)
+                                            {
+                                                <div class="k">Random</div>
+                                                <div class="mono" id="uu-random">rand_a @ok.RandA · rand_b @ok.RandB</div>
+                                            }
+                                            else if (ok.RandomHex.Length > 0)
+                                            {
+                                                <div class="k">Random</div>
+                                                <div class="mono" id="uu-random">@ok.RandomHex <span class="subtle">(122 bits)</span></div>
+                                            }
+                                        </div>
+                                        var d = ok.Value.ToString("D");
+                                        var timed = ok.Version is 1 or 6 or 7;
+                                        <div class="uu-bits" id="uu-bits" aria-label="UUID field layout">
+                                            <span class="@(timed ? "t" : null)">@d[..13]</span><span class="ver">@d[14]</span><span class="@(ok.Version is 1 or 6 ? "t" : null)">@d[15..19]</span><span class="var">@d[19]</span><span>@d[20..]</span>
+                                        </div>
+                                        <div class="uu-legend" id="uu-legend">
+                                            @if (timed)
+                                            {
+                                                <span><i class="t"></i>@(ok.Version == 7 ? "48-bit ms timestamp" : "60-bit timestamp (100 ns since 1582)")</span>
+                                            }
+                                            <span><i class="ver"></i>version</span>
+                                            <span><i class="var"></i>variant</span>
+                                            <span><i class="rnd"></i>@(ok.Version switch { 4 or 7 => "random", 1 or 6 => "clock sequence + node", _ => "other bits" })</span>
+                                        </div>
+                                    }
+                                </div>
+                                break;
+
+                            case UuidDecodeResult.Invalid invalid:
+                                <div class="callout callout-err" id="uu-callout">
+                                    <Icon Name="alert-circle" />
+                                    <div class="grow">
+                                        <div class="callout-title">@UuidText.InvalidTitle</div>
+                                        <div class="muted" id="uu-callout-body">@UuidText.ProblemSentence(invalid.Problems)</div>
+                                        <div class="mono uu-echo" id="uu-echo">
+                                            @foreach (var (text, bad) in Echo(invalid))
+                                            {
+                                                if (bad)
+                                                {
+                                                    <span class="squiggle uu-bad">@text</span>
+                                                }
+                                                else
+                                                {
+                                                    @text
+                                                }
+                                            }
+                                        </div>
+                                    </div>
+                                </div>
+                                break;
+
+                            default:
+                                <div class="subtle uu-sm" id="uu-decode-empty">@UuidText.EmptyDecode</div>
+                                break;
+                        }
+                    }
+
+                    <div class="uu-note">In .NET: <code>Guid.NewGuid()</code> is v4, <code>Guid.CreateVersion7()</code> (.NET 9+) is v7. Like Go’s <code>uuid.NewV7()</code>, v7 sorts by creation time, so B-tree indexes stay compact.</div>
+                </div>
+            </section>
+        </div>
+    </div>
+
+    <div class="uu-dropzone" aria-live="polite">
+        <div>
+            <div class="big"><Icon Name="upload" Class="icon-lg" /></div>
+            <div class="uu-drop-title">Drop to validate every UUID in it</div>
+            <div class="muted">.txt (one per line) or .csv · up to 5 MB · stays on this machine</div>
+        </div>
+    </div>
+
+    <div class="statusbar">
+        @if (_restoredNote is not null)
+        {
+            <span id="uu-restored"><Icon Name="history" Class="icon-sm" />@_restoredNote</span>
+        }
+        @if (_decode is UuidDecodeResult.Invalid && _bulk is null)
+        {
+            <span class="err" id="uu-status">@UuidText.InvalidStatus</span>
+        }
+        else if (_list.Length > 0)
+        {
+            <span id="uu-status">@UuidText.Generated(_list.Length, _listVersion)</span>
+        }
+        <span class="push hide-narrow">Options saved automatically</span>
+    </div>
+</div>
+
+@code {
+    private const string DecodePlaceholder = "Paste or type a UUID, {…}, \"…\" or Guid.Parse(\"…\")";
+
+    private static string? On(bool on) => on ? "is-on" : null;
+
+    private static string Pressed(bool on) => on ? "true" : "false";
+
+    private static string VariantName(UuidVariant variant) => variant switch
+    {
+        UuidVariant.Rfc9562 => "RFC 9562",
+        UuidVariant.Ncs => "NCS",
+        UuidVariant.Microsoft => "Microsoft",
+        _ => "Reserved",
+    };
+
+    // The part of UuidText.Variant in brackets, shown dimmed: "(10xx · 0x9)".
+    private static string VariantBits(UuidVariant variant, char digit) =>
+        UuidText.Variant(variant, digit)[(VariantName(variant).Length + 1)..];
+}

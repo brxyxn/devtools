@@ -1,0 +1,138 @@
+@* v1.15.0 Edit time (Edit time frame): the day's time and the whole-task estimate, a progress line, the total and the
+   day's sessions. Opened from a chip (today) or a report cell (that day). Enter saves, Esc cancels; a click outside
+   cancels too. Saving records a correction, never rewrites sessions. *@
+@using System.Globalization
+@using DevTools.Core.Tracker
+@inject TrackerInterop Js
+
+<div class="time-pop-scrim" @onclick="Page.CloseTimeEdit"></div>
+<div class="time-pop" role="dialog" aria-label="Time on @Target.Item.Title" style="@Position" @onkeydown="OnKeyDown" @onclick:stopPropagation>
+    <div class="time-pop-title">Time on @Target.Item.Title</div>
+
+    <label class="time-pop-row">
+        <span class="time-pop-label">@DayLabel</span>
+        <input class="input mono @(DayError ? "is-invalid" : null)" id="time-day" aria-label="@DayLabel" aria-invalid="@(DayError ? "true" : "false")"
+               @bind="_day" @bind:event="oninput" autocomplete="off" spellcheck="false" />
+        @if (Target.Time.Running && Target.Day == Page.Today)
+        {
+            <span class="time-pop-side is-running">running</span>
+        }
+    </label>
+    <label class="time-pop-row">
+        <span class="time-pop-label">Estimate</span>
+        <input class="input mono @(EstimateError ? "is-invalid" : null)" id="time-estimate" aria-label="Estimate" placeholder="none"
+               aria-invalid="@(EstimateError ? "true" : "false")" @bind="_estimate" @bind:event="oninput" autocomplete="off" spellcheck="false" />
+        <span class="time-pop-side">whole task</span>
+    </label>
+    @if (DayError || EstimateError)
+    {
+        <div class="time-pop-error" role="alert">@TimeFormat.ParseHint</div>
+    }
+
+    @if (!EstimateError && EstimateMinutes is { } estimate)
+    {
+        <div class="time-pop-progress @(TimeMath.WholeMinutes(Total) > estimate ? "is-over" : null)" aria-hidden="true">
+            <i style="width: @Percent(estimate)"></i>
+        </div>
+        <div class="time-pop-line" id="time-progress">@TimeMath.Progress(Total, estimate)</div>
+    }
+    <div class="time-pop-line subtle" id="time-total">Total @TimeFormat.Short(Total) across @Days @(Days == 1 ? "day" : "days")</div>
+
+    @if (Target.Time.Sessions.Count > 0)
+    {
+        <div class="time-pop-head">@(Target.Day == Page.Today ? "Sessions today" : $"Sessions on {DayLabel}")</div>
+        <ul class="time-pop-sessions">
+            @foreach (var session in Target.Time.Sessions)
+            {
+                <li>
+                    <span>@session.Start.ToString("HH:mm", CultureInfo.InvariantCulture) – @(session.End is { } end ? end.ToString("HH:mm", CultureInfo.InvariantCulture) : "now")</span>
+                    <span class="subtle">@TimeFormat.Short(session.Duration)</span>
+                </li>
+            }
+        </ul>
+    }
+
+    <div class="time-pop-foot">
+        <button class="btn btn-sm btn-ghost" @onclick="Page.CloseTimeEdit">Cancel</button>
+        <button class="btn btn-sm btn-primary" id="time-save" disabled="@(DayError || EstimateError)" @onclick="SaveAsync">Save</button>
+    </div>
+</div>
+
+@code {
+    [CascadingParameter] public TrackerPage Page { get; set; } = default!;
+
+    [Parameter, EditorRequired] public TimeEditTarget Target { get; set; } = default!;
+
+    private string _day = "";
+    private string _estimate = "";
+
+    protected override void OnInitialized()
+    {
+        _day = TimeFormat.Minutes(TimeMath.WholeMinutes(Target.Time.Day));
+        _estimate = Target.Item.EstimateMinutes is { } e ? TimeFormat.Minutes(e) : "";
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await Js.FocusAsync("#time-day");
+        }
+    }
+
+    private string DayLabel => Target.Day == Page.Today
+        ? "Today"
+        : Target.Day.ToString("ddd d", CultureInfo.InvariantCulture);
+
+    private int? DayMinutes => TimeFormat.TryParse(_day, out var m) && m <= TimeMath.MaxDayMinutes ? m : null;
+
+    private bool DayError => DayMinutes is null;
+
+    // Empty = no estimate. 0 is not an estimate either.
+    private int? EstimateMinutes => TimeFormat.TryParse(_estimate, out var m) && m is > 0 and <= TimeMath.MaxEstimateMinutes ? m : null;
+
+    private bool EstimateError => _estimate.Trim().Length > 0 && EstimateMinutes is null;
+
+    // The total as it will be after saving: the day's typed value replaces the day's current one.
+    private TimeSpan Total
+    {
+        get
+        {
+            var current = TimeSpan.FromMinutes(TimeMath.WholeMinutes(Target.Time.Day));
+            var typed = DayMinutes is { } m ? TimeSpan.FromMinutes(m) : current;
+            var total = Target.Time.Total - current + typed;
+            return total < TimeSpan.Zero ? TimeSpan.Zero : total;
+        }
+    }
+
+    private int Days => Target.Time.Days + (Target.Time.Day <= TimeSpan.Zero && DayMinutes > 0 ? 1 : 0) - (Target.Time.Day > TimeSpan.Zero && DayMinutes == 0 ? 1 : 0);
+
+    private string Position => Target.Anchor is { } a
+        ? FormattableString.Invariant($"left: {a.Left}px; top: {a.Top}px;")
+        : "";
+
+    private string Percent(int estimate) =>
+        FormattableString.Invariant($"{Math.Clamp(TimeMath.WholeMinutes(Total) * 100.0 / estimate, 0, 100):0.#}%");
+
+    private async Task OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+        {
+            Page.CloseTimeEdit();
+        }
+        else if (e.Key == "Enter" && !DayError && !EstimateError)
+        {
+            await SaveAsync();
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (DayMinutes is not { } minutes || EstimateError)
+        {
+            return;
+        }
+
+        await Page.SaveTimeAsync(Target.Item, Target.Day, minutes, EstimateMinutes);
+    }
+}

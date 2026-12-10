@@ -1,0 +1,140 @@
+@* Command palette (Mod+K). Two groups: Actions (the current page's first, then global) and Tools.
+   ↑/↓ move, Enter runs, Esc closes (Esc is handled by shell.js, which calls the layout). The layout only renders
+   this component while it is open, so every opening starts with an empty query. *@
+@inherits ShellComponentBase
+@inject ToolRegistry Registry
+@inject ShellCommands Commands
+@inject NavigationManager Navigation
+
+<div class="overlay" @onclick="Shell.CloseAll">
+    @* DEV NOTE: @onclick:stopPropagation stops clicks inside the dialog from bubbling to the overlay's
+       "close" handler — e.stopPropagation() in React, but declared instead of called. *@
+    <div class="dialog palette" role="dialog" aria-label="Command palette" @onclick:stopPropagation>
+        <div class="palette-input">
+            <Icon Name="search" />
+            @* DEV NOTE: @bind + @bind:event="oninput" is two-way binding updated on every keystroke (React's
+               value + onChange). @bind:after runs once the field has been updated. *@
+            <input id="palette-q" @ref="_input" @bind="_query" @bind:event="oninput" @bind:after="() => _selected = 0"
+                   @onkeydown="OnKeyDown" placeholder="Type a command or tool…" autocomplete="off" spellcheck="false"
+                   role="combobox" aria-controls="palette-list" aria-expanded="true" />
+            <kbd>Esc</kbd>
+        </div>
+
+        <div class="palette-list" id="palette-list" role="listbox">
+            @{
+                var items = Items();
+                var group = "";
+            }
+            @if (items.Count == 0)
+            {
+                <div class="palette-empty">No commands match “@_query”.</div>
+            }
+            @for (var i = 0; i < items.Count; i++)
+            {
+                // DEV NOTE: copy the loop variable before using it in a lambda; otherwise every click handler
+                // would see the final value of i (the classic JS `var` in a for-loop closure bug).
+                var index = i;
+                var item = items[i];
+                if (item.Group != group)
+                {
+                    group = item.Group;
+                    <div class="palette-group">@group</div>
+                }
+
+                <div class="palette-item @(index == _selected ? "is-sel" : null)" role="option" aria-selected="@(index == _selected ? "true" : "false")"
+                     @onclick="() => RunAsync(item)">
+                    <Icon Name="@(item.Icon ?? "bolt")" />
+                    <span class="label">
+                        @foreach (var run in CommandSearch.Highlight(item.Label, _query))
+                        {
+                            if (run.IsMatch)
+                            {
+                                <mark>@run.Text</mark>
+                            }
+                            else
+                            {
+                                <text>@run.Text</text>
+                            }
+                        }
+                    </span>
+                    @if (item.Hint is not null)
+                    {
+                        <span class="hint @(item.Group == ToolsGroup ? "hide-narrow" : null)">@item.Hint</span>
+                    }
+                    <Keys Chord="item.Keys" />
+                </div>
+            }
+        </div>
+
+        <div class="palette-foot">
+            <span><span class="keys"><kbd>↑</kbd><kbd>↓</kbd></span> navigate</span>
+            <span><Keys Chord="_enter" /> run</span>
+            <span><Keys Chord="GlobalActions.Close" /> close</span>
+        </div>
+    </div>
+</div>
+
+@code {
+    private const string ActionsGroup = "Actions";
+    private const string ToolsGroup = "Tools";
+    private static readonly KeyChord _enter = new("Enter");
+
+    private ElementReference _input;
+    private string _query = "";
+    private int _selected;
+
+    /// <summary>One row of the palette.</summary>
+    private sealed record Item(string Group, string Label, string? Hint, string? Icon, KeyChord? Keys, string SearchText, Func<Task> Run);
+
+    private List<Item> Items()
+    {
+        var page = Shell.Page;
+        var actions = page.Actions
+            .Select(a => new Item(ActionsGroup, a.Action.Label, page.Title, a.Action.Icon, Shell.KeysFor(a.Action), $"{a.Action.Label} {page.Title}", () => Commands.RunAsync(a.Action.Id)))
+            .Concat(GlobalActions.All.Where(GlobalActions.InPalette)
+                .Select(a => new Item(ActionsGroup, a.Label, null, a.Icon, a.Keys, a.Label, () => Commands.RunAsync(a.Id))));
+
+        var tools = Registry.Tools
+            .Select(t => new Item(ToolsGroup, t.Title, t.Description, t.Icon, Registry.JumpKeys(t), $"{t.Title} {t.Description}", () => Go(t.Route)))
+            .Prepend(new Item(ToolsGroup, "Home", "All tools", "home", null, "Home All tools", () => Go("")));
+
+        return actions.Concat(tools).Where(i => CommandSearch.Matches(i.SearchText, _query)).ToList();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await _input.FocusAsync();
+        }
+    }
+
+    private async Task OnKeyDown(KeyboardEventArgs e)
+    {
+        var count = Items().Count;
+        switch (e.Key)
+        {
+            case "ArrowDown":
+                _selected = Math.Min(_selected + 1, count - 1);
+                break;
+            case "ArrowUp":
+                _selected = Math.Max(_selected - 1, 0);
+                break;
+            case "Enter" when count > 0:
+                await RunAsync(Items()[Math.Min(_selected, count - 1)]);
+                break;
+        }
+    }
+
+    private async Task RunAsync(Item item)
+    {
+        Shell.CloseAll();
+        await item.Run();
+    }
+
+    private Task Go(string route)
+    {
+        Navigation.NavigateTo(route);
+        return Task.CompletedTask;
+    }
+}

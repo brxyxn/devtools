@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- The ASP.NET Core host: composition root (DI registrations), middleware pipeline, REST endpoints.
+       Runs on its own (`dotnet run`, Docker) and is also started in-process by DevTools.Desktop. -->
+  <PropertyGroup>
+    <!-- Serve _framework/blazor.web.js. The Web SDK only does this automatically when the host project itself
+         contains .razor files; ours all live in DevTools.UI, so we ask for it explicitly. -->
+    <RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <ProjectReference Include="..\DevTools.UI\DevTools.UI.csproj" />
+    <ProjectReference Include="..\DevTools.Data\DevTools.Data.csproj" />
+  </ItemGroup>
+</Project>

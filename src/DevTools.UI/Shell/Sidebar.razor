@@ -1,0 +1,64 @@
+@* Left navigation, generated from the ToolRegistry: Home, then tools grouped by IToolModule.Group.
+   Collapses to a 52 px icon rail (Mod+B, or the top bar's toggle), where each group label becomes a short divider;
+   below 860 px it is an off-canvas drawer (CSS in app.css). *@
+@inherits ShellComponentBase
+@inject ToolRegistry Registry
+@inject ShellCommands Commands
+
+<aside id="sidebar" class="sidebar" aria-label="Tools">
+    <div class="sidebar-head">
+        <div class="brand"><img class="brand-mark" src="@Assets["_content/devtools-ui/img/logo.png"]" alt="" /><span class="brand-name">DevTools</span></div>
+        @* The toggle lives in the top bar (v1.13.0). In the narrow drawer that button is under the scrim, so the drawer
+           has its own close button; CSS shows it only at ≤ 860 px. *@
+        <button class="icon-btn drawer-close" aria-label="Close navigation" @onclick="Shell.CloseAll">
+            <Icon Name="x" />
+        </button>
+    </div>
+
+    <button class="sidebar-search input-group" @onclick="OpenPalette">
+        <Icon Name="search" Class="icon-sm" />
+        <span class="grow">Search or run…</span>
+        <Keys Chord="_paletteKeys" />
+    </button>
+
+    <nav class="sidebar-nav">
+        @* DEV NOTE: NavLink is an <a> that adds ActiveClass when its href matches the current URL (React
+           Router's NavLink). Match="All" makes "" (Home) match only "/" instead of every path. Hrefs are relative
+           to <base href="/"> so the app also works when hosted under a sub-path. *@
+        <NavLink class="nav-item" href="" Match="NavLinkMatch.All" ActiveClass="is-active" title="Home">
+            <Icon Name="home" /><span class="nav-text">Home</span>
+        </NavLink>
+
+        @foreach (var group in Registry.Groups)
+        {
+            <div class="nav-label">@group.Key</div>
+            @foreach (var tool in group)
+            {
+                <NavLink class="nav-item" href="@tool.Route.TrimStart('/')" ActiveClass="is-active" title="@tool.Title">
+                    <Icon Name="@tool.Icon" /><span class="nav-text">@tool.Title</span>
+                </NavLink>
+            }
+        }
+    </nav>
+
+    <div class="sidebar-foot">
+        <button class="nav-item" title="Shortcuts" @onclick="() => Commands.RunAsync(GlobalActions.Shortcuts)">
+            <Icon Name="keyboard" /><span class="nav-text">Shortcuts</span><span class="nav-meta"><Keys Chord="_shortcutsKeys" /></span>
+        </button>
+        <button class="nav-item" title="Settings" @onclick="() => Commands.RunAsync(GlobalActions.Settings)">
+            <Icon Name="settings" /><span class="nav-text">Settings</span><span class="nav-meta"><Keys Chord="_settingsKeys" /></span>
+        </button>
+    </div>
+</aside>
+
+@code {
+    // Labels come from the same GlobalActions entries that bind the keys.
+    private static readonly KeyChord? _paletteKeys = KeysOf(GlobalActions.Palette);
+    private static readonly KeyChord? _settingsKeys = KeysOf(GlobalActions.Settings);
+    // Only F1 here: "F1 / ?" is too wide for the footer (the help dialog lists both).
+    private static readonly KeyChord _shortcutsKeys = new("F1");
+
+    private static KeyChord? KeysOf(string id) => GlobalActions.All.First(a => a.Id == id).Keys;
+
+    private Task OpenPalette() => Commands.RunAsync(GlobalActions.Palette);
+}

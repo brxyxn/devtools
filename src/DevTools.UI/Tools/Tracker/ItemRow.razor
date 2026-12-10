@@ -1,0 +1,145 @@
+@* One item row: drag handle, status circle (click cycles), kind icon, title, blocked note, priority, due time, ticket
+   chip, tags, "carried Nd". E (or double-click) edits inline. Used by Today and Pending. *@
+@using System.Globalization
+@using DevTools.Core.Tracker
+
+@if (Page.EditingId == Item.Id)
+{
+    <ItemEditor Item="Item" />
+}
+else
+{
+    <div class="item @(Page.SelectedId == Item.Id ? "is-sel" : null) @(Item.Status == ItemStatus.Done ? "is-done" : null) @(Page.Flash.Contains(Item.Id) ? "is-new" : null) @(_dragOver ? "is-over" : null)"
+         data-item="@Item.Id" data-status="@Item.Status" data-title="@Item.Title"
+         draggable="@(Draggable ? "true" : "false")"
+         @onclick="() => Page.Select(Item.Id)" @ondblclick="() => Page.StartEdit(Item.Id)"
+         @ondragstart="OnDragStart" @ondragend="() => Page.DraggingId = null"
+         @ondragover="OnDragOver" @ondragover:preventDefault="Draggable" @ondragleave="() => _dragOver = false"
+         @ondrop="OnDrop" @ondrop:preventDefault="Draggable">
+        @if (Leading is not null)
+        {
+            @Leading
+        }
+        else if (Draggable)
+        {
+            <Icon Name="grip" Class="icon-sm grip" />
+        }
+        <button class="st @TodayView.StatusClass(Item.Status)" aria-label="Status: @TrackerViews.StatusLabel(Item.Status) — click to change"
+                data-tip="@TrackerViews.StatusLabel(Item.Status) — click for @TrackerViews.StatusLabel(TrackerViews.Cycle(Item.Status))"
+                @onclick="() => Page.CycleStatusAsync(Item)" @onclick:stopPropagation>
+            @if (Item.Status == ItemStatus.Done)
+            {
+                <Icon Name="check" Class="icon-sm st-check" />
+            }
+        </button>
+        <Icon Name="@KindIcon" Class="icon-sm kind" />
+        <span class="title">
+            @Item.Title
+            @if (Item.Status == ItemStatus.Blocked && Item.BlockedNote is { } note)
+            {
+                <span class="blocked-note"> · @note</span>
+            }
+        </span>
+        <span class="meta">
+            @if (Age > 0 && ShowAge)
+            {
+                <span class="age">carried @(Age)d</span>
+            }
+            @* v1.15.0: the time chip, on Today only (Pending shows age instead). *@
+            @if (Page.TimeTrackingOn && Page.Tab == TrackerTab.Today && Item.Kind != ItemKind.Note)
+            {
+                <TimeChip Item="Item" />
+            }
+            @if (Item.DueUtc is { } due)
+            {
+                <span class="tag due-txt"><Icon Name="clock" Class="icon-sm" />@DueText(due)</span>
+            }
+            @if (Item.Priority is { } p and <= 2)
+            {
+                <span class="prio @(p == 2 ? "p2" : null)">P@(p)</span>
+            }
+            else if (Item.Priority == 3)
+            {
+                <span class="prio p3">P3</span>
+            }
+            @if (Item.TicketKey is { } key)
+            {
+                if (Item.TicketUrl is { } url && Page.IsDesktop)
+                {
+                    <button class="chip chip-link" @onclick="() => Page.OpenTicket(url)" @onclick:stopPropagation>@key <Icon Name="external" Class="icon-sm" /></button>
+                }
+                else if (Item.TicketUrl is { } link)
+                {
+                    <a class="chip" href="@link" target="_blank" rel="noopener noreferrer" @onclick:stopPropagation>@key <Icon Name="external" Class="icon-sm" /></a>
+                }
+                else
+                {
+                    <span class="chip">@key</span>
+                }
+            }
+            @foreach (var tag in Item.Tags)
+            {
+                <span class="tag">#@tag</span>
+            }
+            @Trailing
+        </span>
+    </div>
+}
+
+@code {
+    [CascadingParameter] public TrackerPage Page { get; set; } = default!;
+
+    [Parameter, EditorRequired] public Item Item { get; set; } = default!;
+
+    /// <summary>Drag to reorder within the group (Today only).</summary>
+    [Parameter] public bool Draggable { get; set; }
+
+    /// <summary>Show "carried Nd" (Pending shows its own age column instead).</summary>
+    [Parameter] public bool ShowAge { get; set; } = true;
+
+    /// <summary>Replaces the drag handle (Pending's checkbox).</summary>
+    [Parameter] public RenderFragment? Leading { get; set; }
+
+    /// <summary>Extra controls at the end of the row (Pending's Today / Drop).</summary>
+    [Parameter] public RenderFragment? Trailing { get; set; }
+
+    private bool _dragOver;
+
+    private int Age => TrackerDays.Age(Item.OriginDay, Page.Today);
+
+    private string KindIcon => Item.Kind switch
+    {
+        ItemKind.Ticket => "ticket",
+        ItemKind.Note => "note",
+        _ => "tracker",
+    };
+
+    private string DueText(DateTime due)
+    {
+        var local = TrackerDays.ToLocal(due, Page.Clock);
+        var day = DateOnly.FromDateTime(local);
+        return day == Page.Today ? local.ToString("HH:mm", CultureInfo.InvariantCulture) : local.ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture);
+    }
+
+    // DEV NOTE: Blazor's drag events carry no dataTransfer payload to .NET, so the page remembers which row is being
+    // dragged between dragstart and drop.
+    private void OnDragStart(DragEventArgs e)
+    {
+        if (Draggable)
+        {
+            Page.DraggingId = Item.Id;
+        }
+    }
+
+    private void OnDragOver(DragEventArgs e) => _dragOver = Draggable && Page.DraggingId is { } id && id != Item.Id;
+
+    private async Task OnDrop(DragEventArgs e)
+    {
+        _dragOver = false;
+        if (Draggable && Page.DraggingId is { } dragged)
+        {
+            Page.DraggingId = null;
+            await Page.DropOnAsync(dragged, Item.Id);
+        }
+    }
+}

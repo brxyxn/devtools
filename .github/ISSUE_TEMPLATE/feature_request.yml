@@ -1,0 +1,32 @@
+name: Feature request
+description: An idea for a new tool or for improving one.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        New tools and larger changes are agreed here before any code: each one gets a written spec and a design first.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to do, and what gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you'd like
+      description: How it could work. Sketches or screenshots of other tools are welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Contributing
+      options:
+        - label: I'd like to implement this myself.

@@ -1,0 +1,77 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <!-- DEV NOTE: a Razor Class Library (RCL): Razor components + static files (wwwroot/) packaged as a
+       library. Any host that references it serves its files under /_content/devtools-ui/... — think of it as
+       an npm package that ships both React components and their assets. Web and Desktop both use it. -->
+
+  <PropertyGroup>
+    <!-- The default would be _content/DevTools.UI (the project name). On macOS the publish output lives in
+         DevTools.app/Contents/MacOS, and codesign (deep option, used by vpk pack) treats any folder there whose name has a dot as a nested
+         bundle: the 1.0.2 release failed with "bundle format unrecognized" on wwwroot/_content/DevTools.UI.
+         A name without a dot keeps the signature valid. release.yml fails early if a dotted folder comes back. -->
+    <StaticWebAssetBasePath>_content/devtools-ui</StaticWebAssetBasePath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- DEV NOTE: a FrameworkReference pulls in the whole shared ASP.NET Core framework (installed with the
+         runtime, so nothing to download). We need it because App.razor uses server-only components such as
+         <ImportMap /> and <ResourcePreloader />. A WebAssembly-capable RCL would use the
+         Microsoft.AspNetCore.Components.Web package instead; we only ever run on the server. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\DevTools.Core\DevTools.Core.csproj" />
+    <!-- The Daily Tracker's pages use its AI, capture and voice services. -->
+    <ProjectReference Include="..\DevTools.AI\DevTools.AI.csproj" />
+  </ItemGroup>
+
+  <!-- Front-end build (Vite + Monaco) ==================================================================
+
+       DEV NOTE: an MSBuild <Target> is a build step, like a Makefile rule. `BeforeTargets` hooks it into
+       the normal `dotnet build`, and Inputs/Outputs make it incremental: MSBuild skips it when no input file
+       is newer than the output stamp, the same way `make` compares timestamps.
+
+       Skip it with `dotnet build -p:SkipFrontendBuild=true` (e.g. `dotnet format`, or when wwwroot/dist is
+       already built). IDE "design-time" builds never run it. -->
+  <PropertyGroup>
+    <FrontendStamp>$(MSBuildProjectDirectory)/wwwroot/dist/.build-stamp</FrontendStamp>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrontendInput Include="Scripts/**/*;package.json;package-lock.json;vite.config.js" />
+    <!-- Tell MSBuild these are not C#/Razor inputs, and keep node_modules out of the project tree. -->
+    <None Remove="node_modules/**" />
+    <Content Remove="node_modules/**;package.json;package-lock.json" />
+    <None Include="package.json;package-lock.json" />
+  </ItemGroup>
+
+  <Target Name="NpmInstall"
+          Condition="'$(SkipFrontendBuild)' != 'true' and '$(DesignTimeBuild)' != 'true'"
+          Inputs="package-lock.json"
+          Outputs="node_modules/.package-lock.json">
+    <!-- `npm ci` installs exactly what package-lock.json says (like `go mod download` against go.sum). -->
+    <Exec Command="npm ci --no-audit --no-fund" WorkingDirectory="$(MSBuildProjectDirectory)" />
+  </Target>
+
+  <Target Name="BuildFrontend"
+          DependsOnTargets="NpmInstall"
+          BeforeTargets="BeforeBuild"
+          Condition="'$(SkipFrontendBuild)' != 'true' and '$(DesignTimeBuild)' != 'true'"
+          Inputs="@(FrontendInput)"
+          Outputs="$(FrontendStamp)">
+    <Exec Command="npm run build" WorkingDirectory="$(MSBuildProjectDirectory)" />
+    <Touch Files="$(FrontendStamp)" AlwaysCreate="true" />
+  </Target>
+
+  <!-- MSBuild listed wwwroot/ before Vite ran: the new bundle may be missing from that list, and files from the
+       previous bundle may be in it although Vite deleted them (chunk names carry a content hash, so they change
+       when the scripts or Monaco change). Fix the list before the static web assets are collected. Runs even when
+       BuildFrontend was skipped as up to date.
+
+       DEV NOTE: inside a target, a glob in Remove= is matched against the disk, so it cannot find files that no
+       longer exist; filtering the items with Exists() can. -->
+  <Target Name="IncludeFrontendOutput" AfterTargets="BuildFrontend" BeforeTargets="BeforeBuild">
+    <ItemGroup>
+      <_DeletedFrontendFile Include="@(Content)" Condition="!Exists('%(FullPath)')" />
+      <Content Remove="@(_DeletedFrontendFile)" />
+      <Content Include="wwwroot/dist/**" Exclude="wwwroot/dist/.build-stamp;@(Content)" />
+    </ItemGroup>
+  </Target>
+</Project>

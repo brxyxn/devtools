@@ -1,0 +1,59 @@
+@* Top bar: the sidebar toggle, page title and description, the page's own buttons
+   (<SectionContent SectionName="page-actions">), then palette, theme and Settings. *@
+@inherits ShellComponentBase
+@inject ShellCommands Commands
+
+<header class="topbar">
+    @* One button for every width (v1.13.0): wide → collapse/expand the sidebar, narrow → open the drawer.
+       DEV NOTE: Blazor drops an attribute whose value is `false` and writes a bare attribute for `true`, which is right
+       for `disabled` but wrong for ARIA: aria-expanded needs the strings "true"/"false", hence the ternary. *@
+    <button id="sidebar-toggle" class="icon-btn sidebar-toggle" aria-label="@ToggleLabel" aria-expanded="@(Expanded ? "true" : "false")"
+            aria-controls="sidebar" aria-keyshortcuts="@AriaKeys" @onclick="Commands.ToggleSidebarAsync">
+        <Icon Name="sidebar" />
+        @* The tooltip with its shortcut: one box, two text styles, so it is real markup instead of a [data-tip] ::after
+           string. aria-hidden because aria-label and aria-keyshortcuts already say the same to screen readers. *@
+        <span class="tip tip-keys" aria-hidden="true"><span class="tip-label">@ToggleLabel</span><span class="tip-shortcut">@KeyLabel</span></span>
+    </button>
+    <div class="page-title">
+        <h1>@Shell.Page.Title</h1>
+        @if (Shell.Page.Description is { } description)
+        {
+            <p>@description</p>
+        }
+    </div>
+    <div class="topbar-actions">
+        @* DEV NOTE: SectionOutlet/SectionContent (built into Blazor) let a page render markup into a slot that
+           lives in the layout — React portals, or Next.js parallel route slots. *@
+        <span class="page-actions row"><SectionOutlet SectionName="page-actions" /></span>
+        <button class="icon-btn" data-tip="Command palette" aria-label="Command palette" @onclick="() => Commands.RunAsync(GlobalActions.Palette)">
+            <Icon Name="command" />
+        </button>
+        <button class="icon-btn" data-tip="@(IsDark ? "Light theme" : "Dark theme")" aria-label="Toggle theme" @onclick="Commands.ToggleThemeAsync">
+            <Icon Name="@(IsDark ? "sun" : "moon")" />
+        </button>
+        <button class="icon-btn" data-tip="Settings" aria-label="Settings" @onclick="() => Commands.RunAsync(GlobalActions.Settings)">
+            <Icon Name="settings" />
+        </button>
+    </div>
+</header>
+
+@code {
+    // The same GlobalActions entry that binds the key, so the label can never disagree with the binding.
+    private static readonly KeyChord _sidebarKeys = GlobalActions.All.First(a => a.Id == GlobalActions.Sidebar).Keys!;
+
+    private bool IsDark => Shell.ResolvedTheme == "dark";
+
+    /// <summary>What a click will do — also the tooltip text.</summary>
+    private string ToggleLabel =>
+        Shell.Narrow ? "Open navigation"
+        : Shell.SidebarCollapsed ? "Expand sidebar"
+        : "Collapse sidebar";
+
+    private bool Expanded => Shell.Narrow ? Shell.NavOpen : !Shell.SidebarCollapsed;
+
+    /// <summary>"Ctrl+B" on Windows/Linux, "⌘B" on macOS.</summary>
+    private string KeyLabel => _sidebarKeys.ToDisplayString(Shell.Platform);
+
+    /// <summary>aria-keyshortcuts uses the DOM key names: "Control+B" or "Meta+B".</summary>
+    private string AriaKeys => Shell.Platform == KeyPlatform.Mac ? "Meta+B" : "Control+B";
+}

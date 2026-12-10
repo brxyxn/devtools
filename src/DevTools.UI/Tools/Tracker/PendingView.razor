@@ -1,0 +1,93 @@
+@* Pending: open items from earlier days with age and origin day. Today moves one (keeps its age); Drop asks first
+   and offers Undo; "Move all to today" moves the checked ones. *@
+@using System.Globalization
+@using DevTools.Core.Tracker
+
+<section data-view="pending">
+    <div class="view-head">
+        <h2>Pending and carried over</h2>
+        @if (Page.Pending.Count > 0)
+        {
+            <span class="badge badge-warn">@Page.Pending.Count open from earlier days</span>
+        }
+        <span class="grow"></span>
+        @if (Page.Pending.Count > 0)
+        {
+            <button class="btn btn-sm" id="move-all" disabled="@(Checked.Count == 0)" @onclick="MoveCheckedAsync">
+                <Icon Name="arrow-right" Class="icon-sm" />@(Checked.Count == Page.Pending.Count ? "Move all to today" : $"Move {Checked.Count} to today")
+            </button>
+        }
+    </div>
+
+    @if (Page.Pending.Count == 0)
+    {
+        <div class="empty">
+            <div class="empty-icon"><Icon Name="carry" /></div>
+            <h3>Nothing carried over</h3>
+            <p>Unfinished items from earlier days show up here after midnight, with how long they have been open.</p>
+        </div>
+    }
+    else
+    {
+        <div class="items">
+            @foreach (var item in Page.Pending)
+            {
+                var age = TrackerDays.Age(item.OriginDay, Page.Today);
+                <ItemRow @key="item.Id" Item="item" ShowAge="false">
+                    <Leading>
+                        <input type="checkbox" class="check pending-check" aria-label="Include in Move all" checked="@(!_unchecked.Contains(item.Id))"
+                               @onchange="e => Toggle(item.Id, e)" @onclick:stopPropagation />
+                    </Leading>
+                    <Trailing>
+                        <span class="age">@age @(age == 1 ? "day" : "days")</span>
+                        <span class="tag">from @item.OriginDay.ToString("ddd d MMM", CultureInfo.InvariantCulture)</span>
+                        @if (_confirmDrop == item.Id)
+                        {
+                            <span class="confirm-inline">
+                                Drop it?
+                                <button class="btn btn-sm btn-danger" @onclick="() => DropAsync(item)" @onclick:stopPropagation>Drop</button>
+                                <button class="btn btn-sm" @onclick="() => _confirmDrop = null" @onclick:stopPropagation>Keep</button>
+                            </span>
+                        }
+                        else
+                        {
+                            <button class="btn btn-sm btn-ghost" data-act="today" @onclick="() => Page.MoveToTodayAsync(item)" @onclick:stopPropagation>Today</button>
+                            <button class="btn btn-sm btn-ghost" data-act="drop" @onclick="() => _confirmDrop = item.Id" @onclick:stopPropagation>Drop</button>
+                        }
+                    </Trailing>
+                </ItemRow>
+            }
+        </div>
+        <p class="subtle small view-note">Unfinished items roll over at midnight and keep their age. “Drop” asks before removing and can be undone.</p>
+    }
+</section>
+
+@code {
+    [CascadingParameter] public TrackerPage Page { get; set; } = default!;
+
+    // Everything is checked by default; the set holds the ones the user unticked.
+    private readonly HashSet<Guid> _unchecked = [];
+    private Guid? _confirmDrop;
+
+    private IReadOnlyList<Item> Checked => Page.Pending.Where(i => !_unchecked.Contains(i.Id)).ToList();
+
+    private void Toggle(Guid id, ChangeEventArgs e)
+    {
+        if (e.Value is true)
+        {
+            _unchecked.Remove(id);
+        }
+        else
+        {
+            _unchecked.Add(id);
+        }
+    }
+
+    private Task MoveCheckedAsync() => Page.MoveAllToTodayAsync(Checked);
+
+    private async Task DropAsync(Item item)
+    {
+        _confirmDrop = null;
+        await Page.DropAsync(item);
+    }
+}

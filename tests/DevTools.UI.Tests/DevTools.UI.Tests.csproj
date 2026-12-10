@@ -1,0 +1,10 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <!-- bUnit: renders Blazor components in memory (no browser) and lets tests click and inspect the markup —
+       React Testing Library for Blazor. The Razor SDK lets later tests be written as .razor files. -->
+  <ItemGroup>
+    <PackageReference Include="bunit" />
+    <ProjectReference Include="..\..\src\DevTools.UI\DevTools.UI.csproj" />
+    <!-- Test doubles shared with the Core and AI tests (in-memory store, fake clock, scripted model). -->
+    <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
+  </ItemGroup>
+</Project>

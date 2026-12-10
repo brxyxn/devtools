@@ -1,0 +1,303 @@
+@* JSON Validator (v1.1.0). Layout from the JSON Validator frames in the Penpot design: toolbar, editor + side pane (result,
+   Problems, JSON Schema), status bar. State and actions live in JsonValidatorPage.razor.cs. *@
+@page "/tools/json-validator"
+@using DevTools.Core.Json
+@using DevTools.Core.JsonValidator
+@using System.Text
+
+<ShellPage Tool="_tool" Actions="_actions" HasEditor />
+
+<HeadContent>
+    <link rel="stylesheet" href="@Assets["_content/devtools-ui/css/json-validator.css"]" />
+</HeadContent>
+
+<div class="jv-page @(_schemaOn ? "has-schema" : null) @(IsEmpty ? "is-empty" : null)">
+    <div class="toolbar">
+        <button class="btn btn-sm" @onclick="PasteAsync"><Icon Name="clipboard" Class="icon-sm" />Paste</button>
+        <button class="btn btn-sm" data-tip="Open file (@JsonValidatorTool.OpenFileKeys.ToDisplayString(Platform))" @onclick="() => Js.OpenFileAsync(FileTarget.Input)"><Icon Name="file" Class="icon-sm" />Open file</button>
+        <button class="btn btn-sm" @onclick="ReadClipboardAsync"><Icon Name="clipboard" Class="icon-sm" />Clipboard</button>
+        <span class="jv-drop-hint hide-narrow"><Icon Name="upload" Class="icon-sm" />or drop a .json file anywhere</span>
+        <span class="spacer"></span>
+        <label class="switch" data-tip="Validate against a JSON Schema (@JsonValidatorTool.ToggleSchemaKeys.ToDisplayString(Platform))">
+            <input type="checkbox" id="jv-schema-toggle" checked="@_schemaOn" @onchange="ToggleSchemaAsync" /> JSON Schema
+        </label>
+        <span class="toolbar-sep hide-narrow"></span>
+        <button class="btn btn-sm btn-ghost hide-narrow" data-tip="Format (@JsonValidatorTool.FormatKeys.ToDisplayString(Platform))" @onclick="FormatAsync"><Icon Name="braces" Class="icon-sm" />Format</button>
+        <button class="btn btn-sm btn-primary" id="jv-validate" @onclick="ValidateNowAsync"><Icon Name="validator" Class="icon-sm" />Validate <Keys Chord="JsonValidatorTool.ValidateKeys" /></button>
+        <button class="icon-btn" data-tip="Clear (Undo available) · @JsonValidatorTool.ClearKeys.ToDisplayString(Platform)" aria-label="Clear" @onclick="ClearAsync"><Icon Name="trash" Class="icon-sm" /></button>
+    </div>
+
+    <div class="jv-work">
+        <div class="split jv-split">
+            <div class="pane jv-main">
+                <div class="editor jv-editor">
+                    <div class="editor-head">
+                        <Icon Name="file" Class="icon-sm" />
+                        <span class="name" id="jv-file-name">@_fileName</span>
+                        @if (!IsEmpty && !_livePaused)
+                        {
+                            @if (_result.IsValidJson)
+                            {
+                                <span class="badge badge-ok" id="jv-badge"><span class="dot"></span>Valid</span>
+                            }
+                            else
+                            {
+                                <span class="badge badge-err" id="jv-badge"><span class="dot"></span>1 error</span>
+                            }
+                        }
+                        <span class="grow"></span>
+                        <button class="icon-btn" data-tip="Format" aria-label="Format" @onclick="FormatAsync"><Icon Name="braces" Class="icon-sm" /></button>
+                        <button class="icon-btn" data-tip="Copy problems" aria-label="Copy problems" @onclick="CopyProblemsAsync"><Icon Name="copy" Class="icon-sm" /></button>
+                    </div>
+                    <div class="jv-editor-body">
+                        <CodeEditor @ref="_editor" Value="@_text" ValueChanged="OnTextChangedAsync" Language="json" Markers="_markers"
+                                    DebounceMs="DebounceMs" CursorChanged="OnCursorChanged" Replaced="OnReplaced" AriaLabel="JSON input" Class="jv-code" />
+                        @if (IsEmpty && _loaded)
+                        {
+                            <div class="jv-empty-wrap">
+                                <div class="empty jv-empty">
+                                    <div class="empty-icon"><Icon Name="validator" /></div>
+                                    <h3>Type, paste or drop JSON to validate</h3>
+                                    <p>Validation runs as you type. Errors show the exact line and column, and you can add a JSON Schema to check structure too.</p>
+                                    <div class="row-wrap">
+                                        <button class="btn btn-primary" @onclick="PasteAsync"><Icon Name="clipboard" Class="icon-sm" />Paste <Keys Chord="_pasteKeys" /></button>
+                                        <button class="btn" @onclick="() => Js.OpenFileAsync(FileTarget.Input)"><Icon Name="file" Class="icon-sm" />Open file…</button>
+                                        <button class="btn" @onclick="ReadClipboardAsync"><Icon Name="clipboard" Class="icon-sm" />Read clipboard</button>
+                                        <button class="btn btn-ghost" @onclick="LoadSampleAsync"><Icon Name="sparkles" Class="icon-sm" />Load sample</button>
+                                    </div>
+                                    <div class="subtle jv-empty-hint"><Icon Name="upload" Class="icon-sm" /> Drop a .json, .jsonc or .txt file here — or click into the editor and start typing.</div>
+                                </div>
+                            </div>
+                        }
+                        <div class="jv-drop-overlay"><Icon Name="upload" /> Drop to open</div>
+                    </div>
+                    <div class="editor-foot">
+                        <span id="jv-cursor">Ln @_cursor.Line, Col @_cursor.Column</span>
+                        <span>@(_bom ? "UTF-8 BOM" : "UTF-8")</span>
+                        <span>@(_newLine == "\r\n" ? "CRLF" : "LF")</span>
+                        <span class="hide-narrow">JSON</span>
+                        <span class="push">@_indent.Label.ToLowerInvariant().Replace("tabs", "Tabs")</span>
+                    </div>
+                </div>
+            </div>
+
+            @if (!IsEmpty)
+            {
+                <div class="divider jv-divider" title="Drag to resize · double-click to reset"><span class="grip"></span></div>
+
+                <div class="pane side jv-side">
+                    @ResultCallout()
+                    @ProblemsPanel()
+                    @if (_schemaOn)
+                    {
+                        @SchemaPanel()
+                    }
+                </div>
+            }
+        </div>
+    </div>
+
+    <div class="statusbar">
+        @if (_restored)
+        {
+            <span id="jv-restored"><Icon Name="history" Class="icon-sm" />Restored from last session</span>
+        }
+        @if (!IsEmpty)
+        {
+            <span class="hide-narrow">@_fileName · @TextLines.Count(_text) lines · @FormatSize(Encoding.UTF8.GetByteCount(_text))</span>
+        }
+        @if (_livePaused)
+        {
+            <span class="warn"><Icon Name="alert" Class="icon-sm" />Large input — press @JsonValidatorTool.ValidateKeys.ToDisplayString(Platform) to validate</span>
+        }
+        else if (!IsEmpty && !_result.IsValidJson && !_result.IsEmpty)
+        {
+            <span class="err" id="jv-status"><Icon Name="alert-circle" Class="icon-sm" />1 error</span>
+        }
+        else if (_result.IsValidJson && _result.PassesSchema == false)
+        {
+            <span class="warn" id="jv-status"><Icon Name="alert" Class="icon-sm" />@Plural(_result.SchemaViolationCount, "schema violation", "schema violations")</span>
+        }
+        else if (_result.IsValidJson)
+        {
+            <span class="ok" id="jv-status"><Icon Name="check-circle" Class="icon-sm" />Valid</span>
+        }
+        @if (_tooLargeToSave)
+        {
+            <span class="warn">Input too large to restore next time</span>
+        }
+        <span class="push hide-narrow">Validates as you type · @DebounceMs ms debounce</span>
+    </div>
+</div>
+
+@code {
+    private static readonly KeyChord _pasteKeys = new("Mod+V");
+
+    private void OnCursorChanged((int Line, int Column) position) => _cursor = position;
+
+    private RenderFragment ResultCallout() => __builder =>
+    {
+        if (_livePaused)
+        {
+            <div class="callout callout-warn">
+                <Icon Name="alert" />
+                <div class="grow">
+                    <div class="callout-title">Large input</div>
+                    <div class="muted small">Live validation pauses above 10 MB. Press <Keys Chord="JsonValidatorTool.ValidateKeys" /> to validate.</div>
+                </div>
+            </div>
+        }
+        else if (_result.Syntax is { } error)
+        {
+            var problem = _result.Problems[0];
+            <div class="callout callout-err" id="jv-callout">
+                <Icon Name="alert-circle" />
+                <div class="grow">
+                    <div class="callout-title">@(_result.Sniff?.Title ?? "Invalid JSON — 1 syntax error")</div>
+                    <div class="mono small">@(_result.Sniff is null ? error.Describe() : $"Unexpected '{_text.TrimStart()[0]}' — line {error.At.Line}, column {error.At.Column}")</div>
+                    @if ((_result.Sniff?.Hint ?? error.Hint) is { } hint)
+                    {
+                        <div class="jv-fix-hint">@hint</div>
+                    }
+                    <div class="row-wrap jv-callout-actions">
+                        <button class="btn btn-sm" @onclick="() => GoToAsync(problem)"><Icon Name="arrow-right" Class="icon-sm" />Go to @error.At <Keys Chord="JsonValidatorTool.NextProblemKeys" /></button>
+                        @if (_fix is not null)
+                        {
+                            <button class="btn btn-sm btn-ghost" id="jv-fix" @onclick="ApplyFixAsync"><Icon Name="sparkles" Class="icon-sm" />Insert missing ','</button>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+        else if (_result.IsValidJson && _result.Stats is { } stats)
+        {
+            <div class="callout callout-ok" id="jv-callout">
+                <Icon Name="check-circle" />
+                <div class="grow">
+                    <div class="callout-title">Valid JSON</div>
+                    <div class="muted small">Parsed in @FormatDuration(_result.ParseElapsed) · RFC 8259</div>
+                    @* The mockup drops the tiles while schema violations need the room. *@
+                    @if (_result.PassesSchema != false)
+                    {
+                        <div class="jv-stats" id="jv-stats">
+                            <div class="jv-stat"><b>@stats.Keys</b><span>keys</span></div>
+                            <div class="jv-stat"><b>@stats.MaxDepth</b><span>max depth</span></div>
+                            <div class="jv-stat"><b>@FormatSize(stats.SizeBytes)</b><span>size</span></div>
+                            <div class="jv-stat"><b>@stats.Arrays</b><span>@(stats.Arrays == 1 ? "array" : "arrays") · @Plural(stats.ArrayItems, "item", "items")</span></div>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    };
+
+    private RenderFragment ProblemsPanel() => __builder =>
+    {
+        var syntax = _result.Problems.Where(p => p.Severity == ProblemSeverity.Error).ToList();
+        if (syntax.Count == 0)
+        {
+            return;
+        }
+
+        <div class="panel" id="jv-problems">
+            <div class="panel-head">
+                <span class="title">Problems</span><span class="badge badge-err">@syntax.Count</span><span class="grow"></span>
+                <button class="icon-btn" aria-label="Copy problems" data-tip="Copy problems" @onclick="CopyProblemsAsync"><Icon Name="copy" Class="icon-sm" /></button>
+            </div>
+            <div class="list">
+                @foreach (var p in syntax)
+                {
+                    <button class="jv-problem" @onclick="() => GoToAsync(p)">
+                        <Icon Name="alert-circle" Class="icon-sm text-err" />
+                        <span class="msg">@p.Message<span class="sub">Parsing stops at the first syntax error.</span></span>
+                        <span class="loc">@p.At</span>
+                    </button>
+                }
+            </div>
+        </div>
+    };
+
+    private RenderFragment SchemaPanel() => __builder =>
+    {
+        var violations = _result.Problems.Where(p => p.Severity == ProblemSeverity.Warning).ToList();
+        var info = _result.Schema;
+        var noSchema = string.IsNullOrWhiteSpace(_schemaText);
+        <div class="panel" id="jv-schema">
+            <div class="panel-head">
+                <Icon Name="layers" Class="icon-sm" /><span class="title">JSON Schema</span>
+                <span class="grow"></span>
+                @if (info?.Error is not null)
+                {
+                    <span class="badge badge-err">Invalid schema</span>
+                }
+                else if (_result.PassesSchema == true)
+                {
+                    <span class="badge badge-ok" id="jv-schema-badge">Passes</span>
+                }
+                else if (_result.PassesSchema == false)
+                {
+                    <span class="badge badge-warn" id="jv-schema-badge">@Plural(_result.SchemaViolationCount, "violation", "violations")</span>
+                }
+            </div>
+            <div class="panel-body stack">
+                <div class="row-wrap jv-schema-source">
+                    <span class="chip"><Icon Name="file" Class="icon-sm" />@(noSchema ? "no schema" : _schemaFileName)</span>
+                    @if (!noSchema)
+                    {
+                        <span class="subtle small">@(info?.Draft ?? "no $schema · 2020-12 rules")</span>
+                    }
+                    <span class="grow"></span>
+                    <div class="jv-menu-wrap">
+                        <button class="btn btn-sm btn-ghost" aria-haspopup="menu" aria-expanded="@(_schemaMenuOpen ? "true" : "false")" @onclick="() => _schemaMenuOpen = !_schemaMenuOpen">Change…</button>
+                        @if (_schemaMenuOpen)
+                        {
+                            <div class="jv-menu" role="menu">
+                                <button role="menuitem" @onclick="OpenSchemaFileAsync"><Icon Name="file" Class="icon-sm" />Open schema file…</button>
+                                <button role="menuitem" @onclick="PasteSchemaAsync"><Icon Name="clipboard" Class="icon-sm" />Paste from clipboard</button>
+                                <button role="menuitem" @onclick="() => UseSchemaAsync(new NamedText(ValidatorSamples.OrderSchema, ValidatorSamples.SchemaFileName))"><Icon Name="sparkles" Class="icon-sm" />Sample order schema</button>
+                                @if (_recentSchemas.Count > 0)
+                                {
+                                    <div class="jv-menu-label">Recent</div>
+                                    @foreach (var recent in _recentSchemas)
+                                    {
+                                        <button role="menuitem" @onclick="() => UseSchemaAsync(recent)"><Icon Name="history" Class="icon-sm" />@recent.FileName</button>
+                                    }
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+                <CodeEditor Value="@_schemaText" ValueChanged="OnSchemaChangedAsync" Language="json" DebounceMs="DebounceMs" AriaLabel="JSON Schema" Class="jv-schema-editor" />
+                @if (noSchema)
+                {
+                    <div class="muted small"><Icon Name="info" Class="icon-sm" /> Type or paste a JSON Schema above, or pick one with Change….</div>
+                }
+                else if (info?.Error is { } schemaError)
+                {
+                    <div class="text-err small" id="jv-schema-error"><Icon Name="alert-circle" Class="icon-sm" /> @schemaError</div>
+                }
+                else if (!_result.IsValidJson)
+                {
+                    <div class="muted small"><Icon Name="info" Class="icon-sm" /> Schema checks run once the JSON parses.</div>
+                }
+            </div>
+            @if (violations.Count > 0)
+            {
+                <div class="list jv-violations">
+                    @foreach (var p in violations)
+                    {
+                        <button class="jv-problem" @onclick="() => GoToAsync(p)">
+                            <Icon Name="alert" Class="icon-sm text-warn" />
+                            <span class="msg"><span class="path">@p.Path</span><span class="sub">@p.Message</span></span>
+                            <span class="loc">@p.At</span>
+                        </button>
+                    }
+                    @if (_result.SchemaViolationCount > violations.Count)
+                    {
+                        <div class="jv-more">… and @(_result.SchemaViolationCount - violations.Count) more</div>
+                    }
+                </div>
+            }
+        </div>
+    };
+}

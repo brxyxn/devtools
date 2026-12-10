@@ -1,0 +1,314 @@
+@* Regex Checker (v1.6.0). Layout from the Regex Checker frames in the Penpot design: toolbar, pattern row + flag chips, test text | matches
+   and replace preview, status bar. State and actions live in RegexCheckerPage.razor.cs. *@
+@page "/tools/regex"
+@using System.Text.RegularExpressions
+@using Microsoft.AspNetCore.Components.Web.Virtualization
+@using DevTools.Core.RegexChecker
+@using RegexRunner = DevTools.Core.RegexChecker.RegexRunner
+
+<ShellPage Tool="_tool" Actions="_actions" HasEditor />
+
+<HeadContent>
+    <link rel="stylesheet" href="@Assets["_content/devtools-ui/css/regex.css"]" />
+</HeadContent>
+
+<div class="rx-page @(IsEmpty && _loaded ? "is-empty" : null)">
+    <div class="toolbar">
+        <span class="badge badge-accent" title="System.Text.RegularExpressions on .NET 10 — the same engine your C# code runs"><Icon Name="regex" Class="icon-sm" />.NET regex engine</span>
+        <span class="subtle hide-narrow xsmall">System.Text.RegularExpressions · .NET 10</span>
+        <span class="toolbar-sep hide-narrow"></span>
+        <button class="btn btn-sm" id="rx-paste" data-tip="Paste test text (@RegexCheckerTool.PasteKeys.ToDisplayString(Platform))" @onclick="PasteAsync"><Icon Name="clipboard" Class="icon-sm" />Paste</button>
+        <button class="btn btn-sm" data-tip="Open file (@RegexCheckerTool.OpenFileKeys.ToDisplayString(Platform))" @onclick="Js.OpenFileAsync"><Icon Name="upload" Class="icon-sm" />Open file</button>
+        <span class="spacer"></span>
+        <span class="subtle hide-narrow rx-drop-hint"><Icon Name="download" Class="icon-sm" /> Drop a text file onto the editor</span>
+        <label class="rx-timeout" title="RegexOptions match timeout — protects the app from catastrophic backtracking">
+            <Icon Name="clock" Class="icon-sm subtle" /><span class="muted small">Timeout</span>
+            <Select Id="rx-timeout" Value="_timeoutMs" ValueChanged="(int ms) => SetTimeoutAsync(ms)" Options="_timeoutOptions" AriaLabel="Match timeout" Class="rx-timeout-sel" />
+        </label>
+        <button class="icon-btn" id="rx-clear" data-tip="Clear pattern and text (Undo available)" aria-label="Clear pattern and text" @onclick="ClearAsync"><Icon Name="trash" Class="icon-sm" /></button>
+    </div>
+
+    <div class="rx-top">
+        <div class="pattern-row">
+            <div class="pattern-input @(_result is RegexRunResult.SyntaxError ? "is-invalid" : null)" id="rx-pattern">
+                <CodeEditor @ref="_patternEditor" Value="@_pattern" ValueChanged="OnPatternChangedAsync" Language="dotnet-regex" SingleLine
+                            Markers="_patternMarkers" DebounceMs="DebounceMs" FontSize="14" AriaLabel="Pattern"
+                            Placeholder="Type a pattern, e.g. (?<name>[A-Z]+)-(?<num>\d+)" Class="rx-pattern-code" />
+            </div>
+            <button class="btn hide-narrow rx-csharp-btn" data-tip="Copy as C# (new Regex(…))" @onclick="CopyCSharpAsync"><Icon Name="copy" Class="icon-sm" />C# <Keys Chord="RegexCheckerTool.CopyCSharpKeys" /></button>
+        </div>
+        @if (_result is RegexRunResult.SyntaxError syntax)
+        {
+            <div class="pattern-err" id="rx-syntax" role="alert"><Icon Name="alert-circle" Class="icon-sm" /><span><b>Syntax error:</b> @syntax.Message</span></div>
+        }
+        <div class="flags" role="group" aria-label="RegexOptions">
+            @foreach (var flag in RegexText.Flags)
+            {
+                var on = _options.HasFlag(flag.Option);
+                <button class="flag @(on ? "is-on" : null)" id="rx-flag-@flag.Name" aria-pressed="@(on ? "true" : "false")" title="@flag.Tooltip"
+                        @onclick="() => ToggleFlagAsync(flag.Option)">
+                    <b>@flag.Letter</b>@flag.Name
+                    @if (flag.Option == RegexOptions.IgnoreCase)
+                    {
+                        <span class="hide-narrow"><Keys Chord="RegexCheckerTool.IgnoreCaseKeys" /></span>
+                    }
+                </button>
+            }
+            @if (_options.HasFlag(RegexOptions.NonBacktracking))
+            {
+                <button class="flag is-on" id="rx-flag-NonBacktracking" aria-label="Remove RegexOptions.NonBacktracking"
+                        title="RegexOptions.NonBacktracking — linear time like Go's RE2; no backreferences, lookarounds or atomic groups"
+                        @onclick="RemoveNonBacktrackingAsync">NonBacktracking <Icon Name="x" Class="icon-sm" /></button>
+            }
+        </div>
+    </div>
+
+    @if (IsEmpty && _loaded)
+    {
+        <div class="rx-empty-wrap">
+            <div class="empty rx-empty">
+                <div class="empty-icon"><Icon Name="regex" /></div>
+                <h3>Write a pattern, then add text to test it against</h3>
+                <p>Matches, groups and replacements update as you type, using the same .NET engine as your C# code. Type or paste the test text, open a file, or drop one here.</p>
+                <textarea class="textarea mono rx-empty-text" rows="3" placeholder="Type or paste test text…" aria-label="Test text" @oninput="OnEmptyInputAsync"></textarea>
+                <div class="row-wrap">
+                    <button class="btn btn-primary" @onclick="PasteAsync"><Icon Name="clipboard" Class="icon-sm" />Paste test text</button>
+                    <button class="btn" @onclick="Js.OpenFileAsync"><Icon Name="upload" Class="icon-sm" />Open file <Keys Chord="RegexCheckerTool.OpenFileKeys" /></button>
+                    <button class="btn btn-ghost" id="rx-load-sample" @onclick="LoadSampleAsync"><Icon Name="sparkles" Class="icon-sm" />Load sample</button>
+                </div>
+                <div class="cheat" aria-label="Insert snippet">
+                    @foreach (var (label, snippet) in _snippets)
+                    {
+                        <button class="chip" title="Insert @label into the pattern" @onclick="() => InsertSnippetAsync(snippet)">@label</button>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    @* The split stays in the page while empty (hidden by CSS), so the editor keeps its text and undo history. *@
+    <div class="split rx-split">
+        <section class="pane rx-text-pane">
+            <div class="editor">
+                <div class="editor-head">
+                    <Icon Name="note" Class="icon-sm" />
+                    <span class="name">Test text</span>
+                    @if (_sourceName is not null)
+                    {
+                        <span class="subtle rx-source" id="rx-source">· @_sourceName</span>
+                    }
+                    <span class="grow"></span>
+                    @switch (_result)
+                    {
+                        case RegexRunResult.Ok ok:
+                            <span class="badge @(ok.TotalMatches > 0 ? "badge-ok" : null)" id="rx-badge">@RegexText.MatchCount(ok.Matches.Count, ok.TotalMatches)</span>
+                            break;
+                        case RegexRunResult.TimedOut:
+                            <span class="badge badge-err" id="rx-badge">timed out</span>
+                            break;
+                        default:
+                            <span class="badge" id="rx-badge">not run</span>
+                            break;
+                    }
+                </div>
+                <div class="rx-editor-body">
+                    <CodeEditor @ref="_textEditor" Value="@_text" ValueChanged="OnTextChangedAsync" Language="plaintext" DebounceMs="DebounceMs"
+                                Highlights="_matchHighlights" FocusHighlights="_selectedHighlight" CursorChanged="OnCursorChanged" Replaced="OnTextReplaced"
+                                AriaLabel="Test text" Class="rx-code rx-text-code" />
+                    <div class="rx-drop-overlay"><Icon Name="upload" /> Drop to open</div>
+                </div>
+                <div class="editor-foot">
+                    <span id="rx-cursor">Ln @_cursor.Line, Col @_cursor.Column</span>
+                    <span id="rx-stats">@RegexText.TextStats(_text)</span>
+                    <span class="push hide-narrow">Re-runs @DebounceMs ms after typing stops</span>
+                </div>
+            </div>
+        </section>
+
+        <div class="divider"><span class="grip"></span></div>
+
+        <section class="pane rx-side">
+            <div class="panel rx-matches">
+                <div class="panel-head">
+                    <span class="title">Matches</span>
+                    @if (_result is RegexRunResult.Ok countOk)
+                    {
+                        <span class="badge" id="rx-count">@(countOk.TotalMatches > countOk.Matches.Count ? $"{countOk.Matches.Count:N0}+" : countOk.TotalMatches.ToString("N0"))</span>
+                    }
+                    <span class="grow"></span>
+                    <button class="icon-btn" id="rx-prev" data-tip="Previous match (@RegexCheckerTool.PreviousMatchKeys.ToDisplayString(Platform))" aria-label="Previous match" @onclick="PreviousMatchAsync"><Icon Name="chevron-up" Class="icon-sm" /></button>
+                    @if (_rows.Count > 0)
+                    {
+                        <span class="subtle xsmall" id="rx-position">@($"{_selected + 1:N0} / {_rows.Count:N0}")</span>
+                    }
+                    <button class="icon-btn" id="rx-next" data-tip="Next match (@RegexCheckerTool.NextMatchKeys.ToDisplayString(Platform))" aria-label="Next match" @onclick="NextMatchAsync"><Icon Name="chevron-down" Class="icon-sm" /></button>
+                    <button class="btn btn-sm btn-ghost" id="rx-csv" data-tip="Copy matches as CSV" @onclick="CopyCsvAsync"><Icon Name="copy" Class="icon-sm" /><span class="hide-narrow">CSV</span></button>
+                </div>
+                @switch (_result)
+                {
+                    case RegexRunResult.Ok ok:
+                        <div class="scroll" id="rx-matches-scroll">
+                            <table class="table compact rx-table">
+                                <thead>
+                                    <tr>
+                                        <th>#</th><th>Match</th><th>Index</th><th>Len</th>
+                                        @for (var g = 0; g < ok.Groups.Count; g++)
+                                        {
+                                            var group = ok.Groups[g];
+                                            <th><span class="sw sw-@(g % 6)"></span>@(group.IsNamed ? group.Name + " " : null)<span class="grp">$@group.Number</span></th>
+                                        }
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @if (_rows.Count == 0)
+                                    {
+                                        <tr class="rx-none"><td colspan="@(4 + ok.Groups.Count)" class="subtle">No matches</td></tr>
+                                    }
+                                    else if (_rows.Count <= PlainTableLimit)
+                                    {
+                                        @foreach (var row in _rows)
+                                        {
+                                            @Row(row)
+                                        }
+                                    }
+                                    else
+                                    {
+                                        <Virtualize Items="(ICollection<MatchRow>)_rows" ItemSize="RowHeight" SpacerElement="tr" Context="row">
+                                            @Row(row)
+                                        </Virtualize>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                        @if (ok.TotalMatches > ok.Matches.Count)
+                        {
+                            <div class="rx-table-foot subtle xsmall" id="rx-truncated">@RegexText.Truncated(ok.Matches.Count, ok.TotalMatches)</div>
+                        }
+                        break;
+                    case RegexRunResult.TimedOut timedOut:
+                        <div class="panel-body">
+                            <div class="callout callout-err" id="rx-timeout-callout">
+                                <Icon Name="clock" />
+                                <div class="grow">
+                                    <div class="callout-title">@RegexText.TimeoutTitle(timedOut)</div>
+                                    @if (timedOut.Hint is { } hint)
+                                    {
+                                        <div class="muted small">A nested quantifier lets the engine try every way to split the input before it fails. The app stayed responsive because the guard threw <span class="mono">RegexMatchTimeoutException</span>.</div>
+                                        <div class="row-wrap rx-fixes">
+                                            <button class="btn btn-sm" id="rx-fix-atomic" @onclick="() => RewriteAtomicAsync(hint)">Rewrite as @hint.AtomicRewrite (atomic)</button>
+                                            @if (hint.Simplified is { } simple)
+                                            {
+                                                <button class="btn btn-sm" id="rx-fix-simplify" @onclick="() => SimplifyAsync(hint)">Simplify to @simple</button>
+                                            }
+                                            <button class="btn btn-sm btn-ghost" id="rx-fix-nonbacktracking" @onclick="UseNonBacktrackingAsync">Try RegexOptions.NonBacktracking</button>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <div class="muted small">The pattern did not finish within the guard. The app stayed responsive because the guard threw <span class="mono">RegexMatchTimeoutException</span>.</div>
+                                        <div class="row-wrap rx-fixes">
+                                            <button class="btn btn-sm btn-ghost" id="rx-fix-nonbacktracking" @onclick="UseNonBacktrackingAsync">Try RegexOptions.NonBacktracking</button>
+                                            <button class="btn btn-sm" id="rx-fix-timeout" @onclick="IncreaseTimeoutAsync">Increase timeout</button>
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                        break;
+                    case RegexRunResult.SyntaxError:
+                        <div class="panel-body muted small" id="rx-no-results">No results — fix the pattern to run it. The last valid pattern’s matches are not shown to avoid confusion.</div>
+                        break;
+                    default:
+                        <div class="panel-body subtle small" id="rx-no-results">@(_tooLarge ?? "Type a pattern to see its matches here.")</div>
+                        break;
+                }
+            </div>
+
+            @if (_replaceVisible)
+            {
+                <div class="panel rx-replace" id="rx-replace">
+                    <div class="panel-head">
+                        <Icon Name="swap" Class="icon-sm" /><span class="title">Replace preview</span><span class="grow"></span>
+                        <span class="hide-narrow"><Keys Chord="RegexCheckerTool.ToggleReplaceKeys" /></span>
+                        <button class="btn btn-sm btn-ghost" id="rx-copy-result" @onclick="CopyResultAsync"><Icon Name="copy" Class="icon-sm" /><span class="hide-narrow">Copy result</span></button>
+                    </div>
+                    <div class="repl-row">
+                        <div class="input-group grow mono rx-replacement">
+                            <Icon Name="arrow-right" Class="icon-sm" />
+                            <input id="rx-replacement" aria-label="Replacement" placeholder="Replacement, e.g. $1 or ${name}" spellcheck="false" value="@_replacement" @oninput="OnReplacementInputAsync" />
+                        </div>
+                    </div>
+                    <div class="rx-editor-body rx-repl-body">
+                        <CodeEditor Value="@(_result is RegexRunResult.Ok { Replaced: { } r } ? r : "")" ReadOnly WordWrap Language="plaintext"
+                                    Highlights="_insertedHighlights" AriaLabel="Replace result" Class="rx-code rx-repl-code" />
+                        @if (_result is not RegexRunResult.Ok)
+                        {
+                            <div class="rx-repl-note subtle small" id="rx-repl-note">Replace preview runs once the pattern matches.</div>
+                        }
+                    </div>
+                    <div class="csharp">
+                        <code id="rx-csharp">@CSharp</code>
+                        <button class="icon-btn" data-tip="Copy as C#" aria-label="Copy as C#" @onclick="CopyCSharpAsync"><Icon Name="copy" Class="icon-sm" /></button>
+                    </div>
+                </div>
+            }
+        </section>
+    </div>
+
+    <div class="statusbar">
+        @if (_restored || _restoredNote is not null)
+        {
+            <span id="rx-restored"><Icon Name="history" Class="icon-sm" />@(_restoredNote ?? "Restored from last session")</span>
+        }
+        @switch (_result)
+        {
+            case RegexRunResult.Ok ok:
+                <span class="ok" id="rx-status">@RegexText.OkStatus(ok)</span>
+                break;
+            case RegexRunResult.TimedOut t:
+                <span class="err" id="rx-status">✕ Timed out after @RegexText.Timeout((int)t.Timeout.TotalMilliseconds)</span>
+                break;
+            case RegexRunResult.SyntaxError e:
+                <span class="err" id="rx-status">✕ Syntax error at position @e.Position</span>
+                break;
+        }
+        @if (_tooLarge is not null)
+        {
+            <span class="err" id="rx-status">✕ @_tooLarge</span>
+        }
+        <span class="hide-narrow" id="rx-options">@RegexRunner.OptionsToCSharp(_options)</span>
+        <span class="push hide-narrow" id="rx-guard">Timeout guard @RegexText.Timeout(_timeoutMs)</span>
+    </div>
+</div>
+
+@code {
+    // Snippet chips: label, and Monaco snippet text (`${1:…}` is selected after inserting; `\\` is one backslash).
+    private static readonly (string Label, string Snippet)[] _snippets =
+    [
+        ("(?<name>…)", "(?<name>${1:…})"),
+        (@"\d+", @"\\d+"),
+        (@"\b…\b", @"\\b${1:…}\\b"),
+        ("(?:…)", "(?:${1:…})"),
+        ("(?=…)", "(?=${1:…})"),
+        ("[^…]", "[^${1:…}]"),
+    ];
+
+    private RenderFragment Row(MatchRow row) => __builder =>
+    {
+        var m = row.Match;
+        <tr class="@(row.Index == _selected ? "is-sel" : null)" data-index="@row.Index" @onclick="() => SelectAsync(row.Index)">
+            <td class="subtle">@(row.Index + 1)</td>
+            <td><span class="m @(row.Index % 2 == 0 ? "m1" : "m2")">@Visible(m.Value)</span></td>
+            <td>@m.Index</td>
+            <td>@m.Length</td>
+            @foreach (var capture in m.Groups)
+            {
+                <td>@(capture is null ? "—" : Visible(capture.Value))</td>
+            }
+        </tr>
+    };
+
+    // Line breaks and tabs inside a match would break the one-line row: show them as ↵ and →.
+    private static string Visible(string value) =>
+        value.Length > 200 ? Visible(value[..200]) + "…" : value.Replace("\r\n", "↵").Replace('\n', '↵').Replace('\r', '↵').Replace('\t', '→');
+}

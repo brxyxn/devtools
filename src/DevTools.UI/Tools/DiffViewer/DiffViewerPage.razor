@@ -1,0 +1,225 @@
+@* Diff Viewer (v1.8.0). Layout from the Diff Viewer frames in the Penpot design: toolbar, side headers, Monaco diff editor (both sides
+   editable; » / « in the gutters, overview ruler on the right), GoLand keymap panel, status bar. State and actions
+   live in DiffViewerPage.razor.cs.
+
+   DEV NOTE: the DiffEditor is rendered always, at the same place; the empty state's drop zones are drawn over it
+   with pointer-events: none, so clicking a zone lands in the editor below ("it's a full editor"). Blazor keeps a
+   component alive while its place in the render tree stays the same, so Monaco is created once per visit. *@
+@page "/tools/diff"
+@using DevTools.Core.Diff
+
+<ShellPage Tool="_tool" Actions="_actions" HasEditor />
+
+<HeadContent>
+    <link rel="stylesheet" href="@Assets["_content/devtools-ui/css/diff.css"]" />
+</HeadContent>
+
+<SectionContent SectionName="page-actions">
+    <button class="btn btn-sm hide-narrow" id="df-copy-patch" data-tip="Copy as unified patch (@DiffViewerTool.CopyPatchKeys.ToDisplayString(Platform))" @onclick="CopyPatchAsync"><Icon Name="copy" Class="icon-sm" />Copy patch</button>
+</SectionContent>
+
+<div class="df-page @(IsEmpty ? "is-empty" : null) @(_options.Inline ? "is-inline" : null)">
+    <div class="toolbar df-toolbar">
+        <div class="seg" id="df-mode" role="tablist" aria-label="Mode" data-tip="JSON-aware: compares parsed values (@DiffViewerTool.ToggleJsonKeys.ToDisplayString(Platform))">
+            <button role="tab" aria-selected="@(!_options.JsonMode ? "true" : "false")" class="@(!_options.JsonMode ? "is-on" : null)" @onclick="() => SetJsonModeAsync(false)">Text</button>
+            <button role="tab" aria-selected="@(_options.JsonMode ? "true" : "false")" class="@(_options.JsonMode ? "is-on" : null)" @onclick="() => SetJsonModeAsync(true)"><Icon Name="braces" Class="icon-sm" /> JSON-aware</button>
+        </div>
+        <div class="seg sbs-only" id="df-view" role="tablist" aria-label="View">
+            <button role="tab" aria-label="Side by side" data-tip="Side by side" aria-selected="@(!_options.Inline ? "true" : "false")" class="@(!_options.Inline ? "is-on" : null)" @onclick="() => SetOptionsAsync(_options with { Inline = false })"><Icon Name="columns" Class="icon-sm" /></button>
+            <button role="tab" aria-label="Inline" data-tip="Inline" aria-selected="@(_options.Inline ? "true" : "false")" class="@(_options.Inline ? "is-on" : null)" @onclick="() => SetOptionsAsync(_options with { Inline = true })"><Icon Name="rows" Class="icon-sm" /></button>
+        </div>
+        <span class="toolbar-sep"></span>
+        <label class="check" data-tip="@DiffViewerTool.ToggleWhitespaceKeys.ToDisplayString(Platform)"><input type="checkbox" id="df-ig-ws" checked="@_options.IgnoreWhitespace" @onchange="() => SetOptionsAsync(_options with { IgnoreWhitespace = !_options.IgnoreWhitespace })" />Ignore whitespace</label>
+        <label class="check"><input type="checkbox" id="df-ig-case" checked="@_options.IgnoreCase" @onchange="() => SetOptionsAsync(_options with { IgnoreCase = !_options.IgnoreCase })" />Ignore case</label>
+        <label class="check"><input type="checkbox" id="df-ig-eol" checked="@_options.IgnoreLineEndings" @onchange="() => SetOptionsAsync(_options with { IgnoreLineEndings = !_options.IgnoreLineEndings })" />Ignore line endings</label>
+        @if (_options.JsonMode)
+        {
+            <label class="check"><input type="checkbox" id="df-ig-keys" checked="@_options.IgnoreKeyOrder" @onchange="() => SetOptionsAsync(_options with { IgnoreKeyOrder = !_options.IgnoreKeyOrder })" />Ignore key order</label>
+            <label class="check"><input type="checkbox" id="df-ig-array" checked="@_options.IgnoreArrayOrder" @onchange="() => SetOptionsAsync(_options with { IgnoreArrayOrder = !_options.IgnoreArrayOrder })" />Ignore array order</label>
+        }
+        <label class="check" data-tip="@(IsLarge ? "Always on above 5 MB" : null)"><input type="checkbox" id="df-collapse" checked="@(_options.Collapse || IsLarge)" disabled="@IsLarge" @onchange="() => SetOptionsAsync(_options with { Collapse = !_options.Collapse })" />Collapse unchanged</label>
+        <span class="spacer"></span>
+        @if (_result is { } result && !IsEmpty)
+        {
+            <span class="df-stats" id="df-stats" data-tip="Modified lines count once"><span class="a">+@result.Stats.Added</span><span class="d">−@result.Stats.Removed</span><span class="m">~@result.Stats.Modified</span></span>
+        }
+        <div class="df-nav">
+            <button class="icon-btn" id="df-prev" aria-label="Previous change" data-tip="Previous change (@DiffViewerTool.PreviousChangeKeys.ToDisplayString(Platform))" @onclick="() => MoveAsync(-1)"><Icon Name="arrow-up" Class="icon-sm" /></button>
+            <span class="pos" id="df-pos" aria-live="polite">@DiffLabels.Position(_current, ChangeCount)</span>
+            <button class="icon-btn" id="df-next" aria-label="Next change" data-tip="Next change (@DiffViewerTool.NextChangeKeys.ToDisplayString(Platform))" @onclick="() => MoveAsync(+1)"><Icon Name="arrow-down" Class="icon-sm" /></button>
+        </div>
+        <span class="hide-narrow subtle df-nav-keys"><Keys Chord="DiffViewerTool.NextChangeKeys" /> / <Keys Chord="DiffViewerTool.PreviousChangeKeys" /></span>
+        <button class="icon-btn" id="df-swap" aria-label="Swap sides" data-tip="Swap sides" @onclick="SwapAsync"><Icon Name="swap" /></button>
+        <button class="icon-btn" id="df-clear" aria-label="Clear both sides" data-tip="Clear both (undoable)" @onclick="ClearAsync"><Icon Name="trash" /></button>
+    </div>
+
+    <div class="df-area">
+        <div class="df-main">
+            @if (Semantic is { } semantic && !IsEmpty)
+            {
+                <div class="df-semantic" id="df-semantic">
+                    <div class="panel-head"><Icon Name="braces" Class="icon-sm" /><span class="title">Semantic changes</span><span class="subtle df-semantic-sub" id="df-semantic-sub">@DiffLabels.JsonSubtitle(_options.Json, semantic.ReorderedKeys)</span></div>
+                    <div class="list df-semantic-list">
+                        @if (semantic.Changes.Count == 0)
+                        {
+                            <div class="list-row muted">No differences in value</div>
+                        }
+                        @foreach (var change in semantic.Changes)
+                        {
+                            <button class="list-row df-sem-row" @onclick="() => JumpToAsync(change)">
+                                <span class="op op-@change.Kind.ToString().ToLowerInvariant()">@DiffLabels.Sign(change.Kind)</span>
+                                <span class="path">@change.Path</span>
+                                <span class="grow df-sem-value">
+                                    @switch (change.Kind)
+                                    {
+                                        case JsonChangeKind.Modified:
+                                            <span class="w-del">@change.Before</span><text> → </text><span class="w-add">@change.After</span>
+                                            break;
+                                        case JsonChangeKind.Removed:
+                                            @change.Before
+                                            break;
+                                        default:
+                                            @change.After
+                                            break;
+                                    }
+                                </span>
+                            </button>
+                        }
+                    </div>
+                </div>
+            }
+
+            @if (InvalidJson is { } invalid)
+            {
+                <div class="callout callout-err" id="df-invalid">
+                    <Icon Name="alert-circle" />
+                    <div class="grow">
+                        <div class="callout-title">@DiffLabels.InvalidTitle(invalid.Side, invalid.Error)</div>
+                        <div class="muted small">@DiffLabels.InvalidDetail(invalid.Error)</div>
+                    </div>
+                    <button class="btn btn-sm" id="df-use-text" @onclick="() => SetJsonModeAsync(false)">Use text mode</button>
+                </div>
+            }
+
+            <div class="df-panes">
+                <div class="df-heads">
+                    @SideHead(DiffSide.Left, _l)
+                    @SideHead(DiffSide.Right, _r)
+                    <div class="df-head df-head-inline">
+                        <Icon Name="file" Class="icon-sm" /><span class="name">@_l.Name → @_r.Name</span><span class="grow"></span><span class="subtle">inline</span>
+                    </div>
+                </div>
+                <div class="df-body">
+                    <DiffEditor @ref="_editor" Original="@_l.Text" OriginalChanged="OnLeftChangedAsync" Modified="@_r.Text" ModifiedChanged="OnRightChangedAsync"
+                                Language="@Language" SideBySide="!_options.Inline" HideUnchanged="_options.Collapse || IsLarge" ContextLines="DiffLimits.CollapseContext"
+                                ComputeDiff="ComputeForEditorAsync" OriginalMarkers="MarkersFor(DiffSide.Left)" ModifiedMarkers="MarkersFor(DiffSide.Right)"
+                                CursorChanged="OnCursorChanged" ChangeApplied="OnApplied" DebounceMs="DiffLimits.DebounceMs" Class="df-editor" />
+
+                    @if (IsEmpty && _loaded)
+                    {
+                        <div class="df-drop-pair" id="df-empty">
+                            @DropZone(DiffSide.Left)
+                            @DropZone(DiffSide.Right)
+                        </div>
+                    }
+                </div>
+            </div>
+
+            @if (IsEmpty && _loaded)
+            {
+                <div class="row-wrap subtle df-empty-hint">or <button class="btn btn-sm btn-ghost" id="df-load-sample" @onclick="LoadSampleAsync">load a sample</button> · your last comparison is restored automatically</div>
+            }
+        </div>
+
+        <aside class="panel df-keymap" id="df-keymap" aria-label="Keyboard shortcuts">
+            <div class="panel-head">
+                <Icon Name="keyboard" Class="icon-sm" /><span class="title">GoLand keymap</span><span class="grow"></span>
+                <button class="icon-btn" id="df-all-shortcuts" aria-label="All shortcuts" data-tip="All shortcuts (F1)" @onclick="OpenShortcuts"><Icon Name="external" Class="icon-sm" /></button>
+            </div>
+            <div class="panel-body">
+                @KeymapGroup("Diff", DiffViewerTool.DiffKeys)
+                @KeymapGroup("Editor", EditorKeymap.Group)
+            </div>
+        </aside>
+    </div>
+
+    <div class="statusbar">
+        @if (IsEmpty)
+        {
+            <span id="df-status">Nothing to compare</span>
+        }
+        else if (InvalidJson is { } bad)
+        {
+            <span id="df-status"><span class="err">●</span> @DiffLabels.InvalidStatus(bad.Side, bad.Error)</span>
+        }
+        else if (_result is not null)
+        {
+            <span id="df-status"><span class="ok">●</span> @DiffLabels.Elapsed(_elapsed)</span>
+        }
+        <span class="hide-narrow">Recomputes @DiffLimits.DebounceMs ms after you stop typing</span>
+        @if (_cursor is { } cursor)
+        {
+            <span class="hide-narrow" id="df-cursor">@DiffLabels.Side(cursor.Side): Ln @cursor.Line, Col @cursor.Column</span>
+        }
+        @if (IsLarge)
+        {
+            <span class="warn" id="df-large"><Icon Name="alert" Class="icon-sm" />Over 5 MB: unchanged regions stay collapsed</span>
+        }
+        @if (_notSaved.Left || _notSaved.Right)
+        {
+            <span class="warn" id="df-not-saved">@DiffLabels.NotSaved(_notSaved.Left, _notSaved.Right)</span>
+        }
+        @if (_restored)
+        {
+            <span class="push" id="df-restored"><Icon Name="history" Class="icon-sm" />Restored from last session</span>
+        }
+    </div>
+</div>
+
+@code {
+    private static readonly KeyChord _pasteKeys = new("Mod+V");
+
+    private RenderFragment SideHead(DiffSide side, Side s) => __builder =>
+    {
+        var id = side == DiffSide.Left ? "left" : "right";
+        <div class="df-head" id="df-head-@id">
+            <Icon Name="file" Class="icon-sm" />
+            <span class="name" title="@s.Name">@s.Name</span>
+            @if (s.Text.Length > 0)
+            {
+                <span class="subtle hide-narrow">· @SideInfo(side)</span>
+            }
+            @if (s.Edited)
+            {
+                <span class="badge badge-accent hide-narrow" id="df-edited-@id">edited</span>
+            }
+            <span class="grow"></span>
+            <button class="icon-btn" aria-label="Open file on the @id" data-tip="Open file (@(side == DiffSide.Left ? DiffViewerTool.OpenLeftKeys.ToDisplayString(Platform) : DiffViewerTool.OpenRightKeys.ToDisplayString(Platform)))" @onclick="() => Js.OpenFileAsync(side)"><Icon Name="folder" Class="icon-sm" /></button>
+            <button class="icon-btn" aria-label="Paste on the @id" data-tip="Paste" @onclick="() => PasteAsync(side)"><Icon Name="clipboard" Class="icon-sm" /></button>
+        </div>
+    };
+
+    private RenderFragment DropZone(DiffSide side) => __builder =>
+    {
+        var id = side == DiffSide.Left ? "left" : "right";
+        <div class="empty df-drop df-drop-@id">
+            <div class="empty-icon"><Icon Name="@(side == DiffSide.Left ? "file" : "upload")" /></div>
+            <h3>@DiffLabels.Side(side) side</h3>
+            <p>Drop a file, paste, or type here — it’s a full editor.</p>
+            <div class="row-wrap">
+                <button class="btn btn-sm" @onclick="() => Js.OpenFileAsync(side)"><Icon Name="folder" Class="icon-sm" />Open file <Keys Chord="@(side == DiffSide.Left ? DiffViewerTool.OpenLeftKeys : DiffViewerTool.OpenRightKeys)" /></button>
+                <button class="btn btn-sm" @onclick="() => PasteAsync(side)"><Icon Name="clipboard" Class="icon-sm" />Paste</button>
+            </div>
+            <div class="df-drop-here">Drop to load on the @id</div>
+        </div>
+    };
+
+    private static RenderFragment KeymapGroup(string title, ShortcutGroup group) => __builder =>
+    {
+        <h4>@title</h4>
+        @foreach (var row in group.Rows)
+        {
+            <div class="sc-row"><span>@row.Label</span><Keys Chord="row.Keys" /></div>
+        }
+    };
+}

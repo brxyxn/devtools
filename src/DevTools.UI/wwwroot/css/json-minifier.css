@@ -1,0 +1,75 @@
+/* JSON Minifier styles, from the JSON Minifier frames in the Penpot design. Loaded by JsonMinifierPage through <HeadContent>;
+   shared components (.btn, .seg, .switch, .badge, .callout, .panel, .empty, .split, .editor …) are in app.css. */
+
+/* The page fills the content area edge to edge (the mockup's .content.is-flush) without changing the shell. */
+.content:has(> .jm-page) { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.jm-page { display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative; }
+
+.jm-drop-hint { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-subtle); font-size: var(--text-sm); }
+.jm-page .statusbar > span { display: inline-flex; align-items: center; gap: 5px; }
+.jm-page .xsmall { font-size: var(--text-xs); }
+
+/* Options toolbar: the indent control dims and stops taking clicks while minifying. */
+.jm-opt { display: inline-flex; align-items: center; gap: var(--space-2); transition: opacity var(--dur) var(--ease); }
+.jm-opt.is-off { opacity: 0.45; pointer-events: none; }
+.jm-opt-label { font-size: var(--text-sm); color: var(--fg-muted); }
+.jm-page .seg button { display: inline-flex; align-items: center; gap: 4px; }
+
+.jm-work { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3) var(--space-6); overflow: auto; }
+.jm-callout-actions { margin-top: var(--space-2); align-items: center; }
+
+/* Size panel: "12.4 KB → 7.1 KB", change badge, two bars, line counts. */
+.jm-sizes { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; padding: var(--space-2) var(--space-3); flex: none; }
+.jm-big { font: var(--weight-semibold) var(--text-lg) var(--font-mono); white-space: nowrap; }
+.jm-arrow { color: var(--fg-subtle); }
+.jm-bars { flex: 1; min-width: 160px; display: grid; gap: 4px; }
+.jm-bar { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-xs); color: var(--fg-muted); }
+.jm-bar > span:first-child { width: 42px; flex: none; }
+.jm-bar .track { flex: 1; height: 6px; border-radius: var(--radius-full); background: var(--bg-active); overflow: hidden; }
+.jm-bar .fill { display: block; height: 100%; border-radius: inherit; background: var(--fg-subtle); transition: width var(--dur) var(--ease); }
+.jm-bar .fill.out { background: var(--accent); }
+
+/* Input | output split; the divider sets --input-w (jsonMinifier.js). */
+.jm-split { flex: 1; min-height: 240px; }
+.jm-split > .jm-input { flex: 0 0 var(--input-w, calc(50% - 4px)) !important; min-width: 0; }
+.jm-split > .jm-output { flex: 1 1 0 !important; min-width: 0; }
+.jm-split .editor { flex: 1; min-width: 0; }
+.jm-split .editor-head { min-width: 0; }
+.jm-split .editor-head .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jm-split .editor-head .subtle { white-space: nowrap; }
+.jm-page.is-empty .jm-output, .jm-page.is-empty .jm-divider { display: none; }
+.jm-page.is-empty .jm-split > .jm-input { flex: 1 1 auto !important; }
+
+/* The Monaco editors sit inside the mockup's editor frame (head + foot), so they drop their own border. */
+.jm-editor-body { flex: 1; min-height: 0; position: relative; display: flex; }
+.jm-editor-body .jm-code { flex: 1; border: 0; border-radius: 0; min-height: 0; }
+.jm-fidelity { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-xs); color: var(--fg-subtle); }
+
+/* "No output — …" over the output editor while the input does not parse. */
+.jm-out-empty { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-6); background: var(--bg-inset); color: var(--fg-muted); font-size: var(--text-sm); text-align: center; }
+
+/* Empty state: over the (empty) input editor, so a click anywhere else still lands in the editor. */
+.jm-empty-wrap { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--space-4); background: var(--bg-inset); z-index: 2; }
+.jm-empty { max-width: 640px; width: 100%; background: var(--bg-inset); }
+.jm-empty-hint { font-size: var(--text-sm); display: inline-flex; align-items: center; gap: 6px; }
+.jm-page.is-empty .jm-empty-wrap { pointer-events: none; }
+.jm-page.is-empty .jm-empty { pointer-events: auto; }
+
+/* Drag-and-drop anywhere on the page (jsonMinifier.js toggles .is-dragging). */
+.jm-drop-overlay { display: none; position: absolute; inset: 0; z-index: 3; place-items: center; gap: var(--space-2); border: 1.5px dashed var(--accent); border-radius: var(--radius-lg); background: var(--accent-soft); color: var(--accent-text); font-weight: var(--weight-medium); }
+.jm-page.is-dragging .jm-drop-overlay { display: grid; }
+
+/* Keep the options on one row in a 1024 px window: the Copy output shortcut hint goes first. */
+@media (max-width: 1200px) {
+  .jm-copy-keys { display: none; }
+}
+
+@media (max-width: 860px) {
+  .jm-work { padding: var(--space-3) var(--space-4) 64px; }
+  .jm-page .toolbar .jm-opt-label { display: none; }
+  .jm-sizes { gap: var(--space-2) var(--space-4); }
+  .jm-split { flex-direction: column; flex: none; min-height: 0; }
+  .jm-split > .pane { flex: none !important; height: 340px; }
+  .jm-split > .jm-divider { display: none; }
+  .jm-split > .jm-output { margin-top: var(--space-3); }
+}

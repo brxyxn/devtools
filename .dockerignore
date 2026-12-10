@@ -1,0 +1,23 @@
+# Only src/ and the root build files go into the image build; keep the context small and free of local state.
+.git
+.github
+.idea
+.vs
+.vscode
+.claude
+design
+docs
+spikes
+tests
+TestResults
+Releases
+artifacts
+**/bin
+**/obj
+**/node_modules
+src/DevTools.UI/wwwroot/dist
+src/DevTools.Desktop
+*.db
+*.db-*
+*.db.bak-*
+.env

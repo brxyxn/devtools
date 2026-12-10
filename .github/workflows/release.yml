@@ -1,0 +1,245 @@
+# Pushing a tag vX.Y.Z builds and publishes DevTools X.Y.Z:
+#   test → draft GitHub Release (notes from CHANGELOG.md)
+#        → desktop installers + Velopack update packages (Windows x64, macOS arm64) uploaded to the draft
+#        → Docker image ghcr.io/brxyxn/devtools:X.Y.Z (+ :latest)
+#        → publish the draft, which is what installed apps see as the new version.
+# The release stays a draft until every package is in it, so no app ever updates to a half-uploaded release.
+# Runners: all GitHub-hosted (no self-hosted runners: the repository is public). The desktop matrix uses Windows and
+# macOS because `vpk pack` only targets the OS it runs on, and macOS signing needs codesign. `test` runs inside the
+# .NET SDK image (git, pwsh, root for Playwright's apt installs), like CI's build job.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write   # create the release, upload assets
+  packages: write   # push the image to GHCR
+
+concurrency:
+  group: release-${{ github.ref }}
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  VPK_VERSION: 1.2.161
+  # Velopack's package id. It names the install folder (%LOCALAPPDATA%\xyxdotdev.DevTools on Windows), so it must
+  # differ from the data folder (%LOCALAPPDATA%\DevTools): uninstalling removes the install folder. Never change it,
+  # or installed apps stop finding updates.
+  PACK_ID: xyxdotdev.DevTools
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: mcr.microsoft.com/dotnet/sdk:10.0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/DevTools.UI/package-lock.json
+      - run: dotnet build -c Release -p:ContinuousIntegrationBuild=true
+      # The browser tests (tests/DevTools.E2E) need Playwright's Chromium; the build puts its installer next to the dll.
+      - name: Install Playwright Chromium
+        run: pwsh tests/DevTools.E2E/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
+      # Perf tests are skipped on shared CI machines, as in CI.
+      - run: dotnet test -c Release --no-build --filter-not-trait "Category=Perf"
+
+  draft:
+    needs: test
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release-id: ${{ steps.release.outputs.id }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: version
+        name: Version from the tag
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      - name: Release notes from CHANGELOG.md
+        run: bash .github/scripts/release-notes.sh "${{ steps.version.outputs.version }}" > notes.md
+      # The workflow owns the release: it must not exist yet, or be this workflow's own draft from an earlier attempt
+      # (re-run). A release made by hand in the GitHub UI is published at once, so installed apps would see it
+      # before any package is in it — refuse instead of creating a second release for the same tag.
+      # DEV NOTE: drafts are invisible to "get release by tag" (and so to `gh release view <tag>`); listing the
+      # releases is the only lookup that finds them. Everything after this step uses the release id, never the tag.
+      # `github` is an authenticated Octokit client (the TypeScript GitHub SDK), `core` sets outputs and errors.
+      - id: release
+        name: Create the draft release
+        uses: actions/github-script@v9
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        with:
+          script: |
+            const fs = require('fs');
+            const tag = process.env.GITHUB_REF_NAME;
+            const { owner, repo } = context.repo;
+            const releases = await github.paginate(github.rest.repos.listReleases, { owner, repo, per_page: 100 });
+            const existing = releases.filter(r => r.tag_name === tag);
+            if (existing.length > 1) {
+              core.setFailed(`More than one release uses ${tag}. Delete the extra ones (keep the tag), then re-run.`);
+              return;
+            }
+            let release = existing[0];
+            if (release && !release.draft) {
+              core.setFailed(`${tag} already has a published release (${release.html_url}). Delete that release (keep the tag), then re-run: this workflow creates and publishes the release itself.`);
+              return;
+            }
+            if (!release) {
+              // The create call returns the new release; take its id from there. Listing the releases right after
+              // creating one can miss it (the list catches up a moment later), which left the id empty in the v0.1.1 run.
+              ({ data: release } = await github.rest.repos.createRelease({
+                owner, repo, tag_name: tag, name: `DevTools ${process.env.VERSION}`,
+                body: fs.readFileSync('notes.md', 'utf8'), draft: true,
+              }));
+            }
+            if (!release?.id) {
+              core.setFailed(`No release id for ${tag}; the later jobs could not find the draft.`);
+              return;
+            }
+            core.setOutput('id', String(release.id));
+
+  desktop:
+    needs: draft
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # channel: Velopack keeps one feed per OS (releases.win.json, releases.osx.json) in the same release.
+          - { os: windows-latest, rid: win-x64, exe: DevTools.exe, channel: win, icon: DevTools.ico }
+          - { os: macos-latest, rid: osx-arm64, exe: DevTools, channel: osx, icon: DevTools.icns }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.draft.outputs.version }}
+      REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/DevTools.UI/package-lock.json
+      - run: dotnet tool install -g vpk --version "$VPK_VERSION"
+
+      - name: Publish self-contained
+        run: >
+          dotnet publish src/DevTools.Desktop/DevTools.Desktop.csproj -c Release -r ${{ matrix.rid }} --self-contained
+          -p:Version="$VERSION" -p:ContinuousIntegrationBuild=true -o publish
+
+      # vpk pack puts the publish output in DevTools.app/Contents/MacOS and signs it with codesign --deep, which takes
+      # any folder there whose name has a dot for a nested bundle and fails ("bundle format unrecognized"): 1.0.2 broke
+      # on wwwroot/_content/DevTools.UI. Fail here in seconds, naming every such folder, instead of at signing.
+      - name: Check for dotted folders
+        if: matrix.channel == 'osx'
+        run: |
+          dotted="$(find publish -mindepth 1 -type d -name '*.*')"
+          if [ -n "$dotted" ]; then
+            echo "::error::Folders with a dot in their name break macOS code signing:"
+            echo "$dotted"
+            exit 1
+          fi
+
+      # The previous release lets vpk pack build a delta package (a small download for installed apps). There is
+      # none before the first release, so a failure here is not an error.
+      - name: Download the previous release
+        run: vpk download github --repoUrl "$REPO_URL" --token "$GH_TOKEN" --channel ${{ matrix.channel }} -o releases || echo "No previous release; full package only."
+
+      - name: Pack
+        run: |
+          bash .github/scripts/release-notes.sh "$VERSION" > notes.md
+          # --icon: the Setup.exe icon on Windows; the .app bundle icon on macOS (Info.plist names it DevTools.icns).
+          # macOS: our own Info.plist, for NSMicrophoneUsageDescription (voice capture in the Daily Tracker).
+          # macOS: --signAppIdentity - makes vpk ad-hoc sign the whole .app (codesign -s - --deep) after it has added
+          # Info.plist, the icon and UpdateMac. Without an identity vpk signs nothing, and a downloaded bundle whose
+          # only signature is the linker's one on the executable is reported as "damaged" by Gatekeeper on Apple
+          # silicon, with no "Open Anyway". Ad-hoc is not notarization: users still choose Open Anyway once.
+          # vpk always adds the hardened runtime, so the entitlements file must allow .NET's JIT and the microphone.
+          extra=()
+          if [ "${{ matrix.channel }}" = "osx" ]; then
+            sed -e "s/__VERSION__/$VERSION/g" -e "s/__BUNDLE_ID__/$PACK_ID/g" src/DevTools.Desktop/macos/Info.plist > Info.plist
+            extra=(--plist Info.plist --signAppIdentity - --signEntitlements src/DevTools.Desktop/macos/DevTools.entitlements)
+          fi
+          vpk pack --packId "$PACK_ID" --packVersion "$VERSION" --packDir publish --mainExe ${{ matrix.exe }} \
+            --packTitle DevTools --packAuthors xyxdotdev --channel ${{ matrix.channel }} --releaseNotes notes.md -o releases \
+            --icon src/DevTools.Desktop/icons/${{ matrix.icon }} "${extra[@]}"
+
+      # Fails the release before anything is uploaded if the bundle users download is not validly signed, or lost the
+      # microphone entitlement. Checks the Portable zip, which holds the same signed bundle as the .pkg and the update
+      # package. ditto unpacks it the way Finder does.
+      - name: Verify macOS signature
+        if: matrix.channel == 'osx'
+        run: |
+          mkdir verify
+          ditto -x -k releases/*-Portable.zip verify
+          app="$(find verify -maxdepth 1 -name '*.app' | head -n 1)"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -dv "$app"
+          codesign -d --entitlements - "$app" 2>&1 | grep -q com.apple.security.device.audio-input
+
+      # --merge adds the files to the draft created by the `draft` job (found by its tag) instead of failing because
+      # a release with that tag exists. No --publish: the `publish` job does that once everything is uploaded.
+      - name: Upload to the draft release
+        run: >
+          vpk upload github --repoUrl "$REPO_URL" --token "$GH_TOKEN" --channel ${{ matrix.channel }} -o releases
+          --merge --tag "$GITHUB_REF_NAME" --releaseName "DevTools $VERSION"
+
+  docker:
+    needs: draft
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # Tags X.Y.Z and X.Y, plus latest for releases (not pre-releases); OCI labels link the image to this repo.
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: VERSION=${{ needs.draft.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max,ignore-error=true
+
+  publish:
+    needs: [draft, desktop, docker]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.draft.outputs.version }}
+      RELEASE_ID: ${{ needs.draft.outputs.release-id }}
+    steps:
+      # By id, not tag: a lookup by tag cannot see the draft. A version with a suffix (1.0.0-beta.1) is published as a
+      # pre-release, which installed apps and the web/Docker check do not follow.
+      - name: Publish the release
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const prerelease = process.env.VERSION.includes('-');
+            const { data } = await github.rest.repos.updateRelease({
+              ...context.repo, release_id: Number(process.env.RELEASE_ID),
+              draft: false, prerelease, make_latest: prerelease ? 'false' : 'true',
+            });
+            core.info(`Published ${data.html_url}`);

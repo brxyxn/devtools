@@ -1,0 +1,198 @@
+@namespace DevTools.UI.Tools.Tracker
+@* Settings → Voice: Whisper models (download with progress / cancel, use, delete), microphone picker with an input
+   level meter, and the transcription language. Audio never leaves this machine. *@
+@implements IAsyncDisposable
+@inject WhisperModelManager Models
+@inject IVoice Transcriber
+@inject ISettingsStore Settings
+@inject TrackerInterop Js
+@inject ToastService Toasts
+@using DevTools.AI.Voice
+
+<div class="panel">
+    <div class="list" id="whisper-models">
+        @foreach (var m in _models)
+        {
+            var name = m.Model.Name;
+            <div class="list-row" data-model="@name">
+                <input type="radio" name="whisper" checked="@m.InUse" disabled="@(m.State != ModelState.Installed)" aria-label="@name"
+                       @onchange="() => UseAsync(name)" />
+                <div class="grow">
+                    <span class="mono"><b>@name</b></span> <span class="subtle small">@Size(m.Model.SizeBytes)</span>
+                    <div class="muted small">@m.Model.Note</div>
+                    @if (m.Error is { } error)
+                    {
+                        <div class="small text-err">@error</div>
+                    }
+                </div>
+                @switch (m.State)
+                {
+                    case ModelState.Installed when m.InUse:
+                        <span class="badge badge-accent"><Icon Name="check" Class="icon-sm" />In use</span>
+                        break;
+                    case ModelState.Installed:
+                        <button class="btn btn-sm" data-act="use" @onclick="() => UseAsync(name)">Use</button>
+                        <button class="icon-btn" data-act="delete" aria-label="Delete model @name" @onclick="() => DeleteAsync(name)"><Icon Name="trash" Class="icon-sm" /></button>
+                        break;
+                    case ModelState.Downloading:
+                        <div class="download-progress" role="progressbar" aria-valuenow="@m.Percent" aria-valuemin="0" aria-valuemax="100">
+                            <div class="row small muted download-numbers"><span>@Size(m.Downloaded) / @Size(m.Total)</span><span>@m.Percent%</span></div>
+                            <div class="progress"><span style="width:@(m.Percent)%"></span></div>
+                        </div>
+                        <button class="btn btn-sm btn-ghost" data-act="cancel" @onclick="() => Models.CancelDownload(name)">Cancel</button>
+                        break;
+                    default:
+                        <button class="btn btn-sm" data-act="download" @onclick="() => Models.DownloadAsync(name)"><Icon Name="download" Class="icon-sm" />Download</button>
+                        break;
+                }
+            </div>
+        }
+    </div>
+</div>
+<div class="row-wrap settings-note">
+    <div class="field grow voice-mic">
+        <span class="field-label">Microphone</span>
+        @* The list is read on focus: listing devices may ask for microphone permission, so not before it's needed. *@
+        <Select Id="microphone" Value="_microphone" ValueChanged="(string id) => OnMicrophoneChanged(id)" Options="MicrophoneOptions()"
+                AriaLabel="Microphone" OnFocus="LoadMicrophonesAsync" />
+    </div>
+    <div class="field">
+        <span class="field-label">Input level</span>
+        <div class="row">
+            <div class="meter" id="level-meter" aria-hidden="true">
+                @for (var i = 0; i < 7; i++)
+                {
+                    <i style="height:@(20 + i * 11)%;background:var(--border-strong)"></i>
+                }
+            </div>
+            <button class="btn btn-sm" id="test-mic" @onclick="TestMicrophoneAsync"><Icon Name="mic" Class="icon-sm" />Test</button>
+        </div>
+    </div>
+</div>
+@if (_micError is { } micError)
+{
+    <div class="small text-err settings-note" role="alert">@micError</div>
+}
+<div class="field settings-note">
+    <span class="field-label">Language</span>
+    <Select Id="voice-language" Class="voice-language" Value="_language" ValueChanged="(string language) => OnLanguageChanged(language)"
+            Options="_languages" AriaLabel="Language" />
+</div>
+
+@code {
+    private IReadOnlyList<ModelStatus> _models = [];
+    private IReadOnlyList<Microphone> _microphones = [];
+    private string _microphone = "";
+    private string? _defaultLabel;
+    private string _language = "auto";
+    private string? _micError;
+    private bool _micsLoaded;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Models.Changed += OnModelsChanged;
+        _models = await Models.GetAllAsync();
+        _microphone = await Settings.GetAsync(VoiceSettingKeys.Microphone, "");
+        _language = await Settings.GetAsync(VoiceSettingKeys.Language, "auto");
+    }
+
+    // DEV NOTE: download progress is raised from a background download task (another thread). InvokeAsync hops
+    // back onto this tab's renderer before re-rendering, as Go code would send UI updates through a channel.
+    private void OnModelsChanged() => _ = InvokeAsync(async () =>
+    {
+        _models = await Models.GetAllAsync();
+        StateHasChanged();
+    });
+
+    private async Task UseAsync(string model)
+    {
+        await Models.SelectAsync(model);
+        // Load the newly chosen model in the background ("Preparing voice…" in the tracker until it is ready).
+        _ = Transcriber.PrepareAsync();
+    }
+
+    private async Task DeleteAsync(string model)
+    {
+        if (!await Models.DeleteAsync(model))
+        {
+            Toasts.Show("That model is in use — pick another one first", "alert");
+            return;
+        }
+
+        Toasts.Show($"Deleted Whisper {model}", "trash");
+    }
+
+    private async Task LoadMicrophonesAsync()
+    {
+        if (_micsLoaded)
+        {
+            return;
+        }
+
+        _micsLoaded = true;
+        try
+        {
+            _microphones = await Js.ListMicrophonesAsync();
+            _defaultLabel = _microphones.FirstOrDefault(m => m.Id == "default")?.Label;
+        }
+        catch (JSException)
+        {
+            _micError = "This browser does not allow microphone access here.";
+        }
+    }
+
+    private static readonly SelectOption<string>[] _languages = [new("auto", "Auto-detect"), new("en", "English"), new("es", "Spanish")];
+
+    // "" is the system default; the browser's own "default" entry is the same device, so it is not listed twice.
+    private List<SelectOption<string>> MicrophoneOptions() =>
+    [
+        new("", $"System default{(_defaultLabel is { Length: > 0 } l ? $" — {l}" : "")}"),
+        .. _microphones.Where(m => m.Id is not ("" or "default")).Select(m => new SelectOption<string>(m.Id, m.Label.Length > 0 ? m.Label : "Microphone")),
+    ];
+
+    private async Task OnMicrophoneChanged(string id)
+    {
+        _microphone = id;
+        await Settings.SetAsync(VoiceSettingKeys.Microphone, _microphone);
+    }
+
+    private async Task OnLanguageChanged(string language)
+    {
+        _language = language;
+        await Settings.SetAsync(VoiceSettingKeys.Language, _language);
+    }
+
+    // Shows the live input level for five seconds with the chosen microphone.
+    private async Task TestMicrophoneAsync()
+    {
+        _micError = null;
+        try
+        {
+            await Js.StartLevelMeterAsync(_microphone.Length == 0 ? null : _microphone, "#level-meter", 5);
+            await LoadMicrophonesAsync();
+        }
+        catch (JSException ex)
+        {
+            _micError = ex.Message.Contains("NotAllowed", StringComparison.OrdinalIgnoreCase)
+                ? "Microphone permission was denied. Allow it in the browser or system settings, then try again."
+                : "No microphone could be opened. Check that one is connected.";
+        }
+    }
+
+    private static string Size(long bytes) => bytes >= 1_000_000_000
+        ? $"{bytes / 1_000_000_000.0:0.0} GB"
+        : $"{bytes / 1_000_000} MB";
+
+    public async ValueTask DisposeAsync()
+    {
+        Models.Changed -= OnModelsChanged;
+        try
+        {
+            await Js.StopLevelMeterAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+            // The tab is gone; the browser already released the microphone.
+        }
+    }
+}

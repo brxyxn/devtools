@@ -1,0 +1,200 @@
+@typeparam TValue
+@* <Select @bind-Value="_kind" Options="_kinds" AriaLabel="Kind" /> — a themed drop-down, in place of <select>, whose
+   popup the browser draws itself (so the app's colours, font and radius never reach it). Same list look as Combobox.
+   Keyboard, like a native select: Space, ↓/↑ or Alt+↓ open; ↑/↓ move, Enter / Space / Tab pick, Esc closes; Home/End
+   jump; typing a letter picks the next option starting with it. Enter on a closed select is left alone, so a form
+   around it (the tracker's item editor) still saves on Enter.
+
+   DEV NOTE: @typeparam makes this a generic component — Select<TValue> is TS's Select<T> / Go's Select[T any]. The
+   type is inferred from Value, so <Select Value="@_size" …/> with an int needs no <Select TValue="int">. *@
+
+<div class="combo combo-select @(_open ? "is-open" : null) @Class">
+    @* A div with role="combobox" rather than a <button>: a button turns Enter into a click, and Enter has to reach the
+       editor around it. This is the WAI-ARIA "select-only combobox" pattern.
+       DEV NOTE: @onkeydown:stopPropagation="_open" is evaluated on every render, so keys stop here only while the list
+       is open (Esc closes the list, not the item editor around it). React: if (open) e.stopPropagation(). *@
+    <div @ref="_trigger" id="@Id" class="select select-trigger" role="combobox" tabindex="0" aria-haspopup="listbox"
+         aria-expanded="@(_open ? "true" : "false")" aria-controls="@ListId" aria-label="@AriaLabel"
+         aria-activedescendant="@(_open && _active >= 0 ? OptionId(_active) : null)"
+         @onclick="ToggleAsync" @onkeydown="OnKeyDownAsync" @onkeydown:stopPropagation="_open"
+         @onfocus="OnFocus" @onblur="Close">
+        <span class="select-value">@CurrentLabel</span>
+        <Icon Name="chevron-down" Class="icon-sm" />
+    </div>
+    @if (_open)
+    {
+        <div class="combo-list" id="@ListId" role="listbox" aria-label="@AriaLabel">
+            @for (var i = 0; i < Options.Count; i++)
+            {
+                // Copy the loop variable before the lambda captures it (see the DEV NOTE in CommandPalette.razor).
+                var index = i;
+                var option = Options[i];
+                var current = IsCurrent(option.Value);
+                @* preventDefault on mousedown keeps focus on the trigger, so its blur doesn't close the list first. *@
+                <div class="combo-option @(index == _active ? "is-sel" : null)" id="@OptionId(index)" role="option"
+                     aria-selected="@(current ? "true" : "false")" data-value="@option.Value"
+                     @onmousedown:preventDefault @onmouseenter="() => _active = index" @onclick="() => PickAsync(option)">
+                    <span class="label">@option.Label</span>
+                    @if (current)
+                    {
+                        <Icon Name="check" Class="icon-sm" />
+                    }
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private static int _nextId;
+
+    private ElementReference _trigger;
+    private readonly string _autoId = $"select-{Interlocked.Increment(ref _nextId)}";
+    private bool _open;
+    private int _active = -1;
+
+    [Parameter, EditorRequired] public TValue Value { get; set; } = default!;
+
+    [Parameter] public EventCallback<TValue> ValueChanged { get; set; }
+
+    [Parameter, EditorRequired] public IReadOnlyList<SelectOption<TValue>> Options { get; set; } = [];
+
+    [Parameter] public string? Id { get; set; }
+
+    /// <summary>The accessible name; a &lt;label&gt; can't name a div, so every select passes one.</summary>
+    [Parameter] public string? AriaLabel { get; set; }
+
+    /// <summary>Classes for the wrapper.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Runs when the select gets focus, before it opens (the microphone list is read then).</summary>
+    [Parameter] public EventCallback OnFocus { get; set; }
+
+    private string ListId => $"{Id ?? _autoId}-list";
+
+    private string OptionId(int index) => $"{Id ?? _autoId}-opt-{index}";
+
+    private bool IsCurrent(TValue value) => EqualityComparer<TValue>.Default.Equals(value, Value);
+
+    private int CurrentIndex()
+    {
+        for (var i = 0; i < Options.Count; i++)
+        {
+            if (IsCurrent(Options[i].Value))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    // A value missing from the options (e.g. a saved microphone before the list is read) shows the first option.
+    private string CurrentLabel => CurrentIndex() is var i and >= 0 ? Options[i].Label : Options.Count > 0 ? Options[0].Label : "";
+
+    private void Open()
+    {
+        if (_open || Options.Count == 0)
+        {
+            return;
+        }
+
+        _open = true;
+        _active = Math.Max(CurrentIndex(), 0);
+    }
+
+    private void Close()
+    {
+        _open = false;
+        _active = -1;
+    }
+
+    private async Task ToggleAsync()
+    {
+        if (_open)
+        {
+            Close();
+            return;
+        }
+
+        Open();
+        await _trigger.FocusAsync();
+    }
+
+    private async Task OnKeyDownAsync(KeyboardEventArgs e)
+    {
+        if (!_open)
+        {
+            switch (e.Key)
+            {
+                case " " or "ArrowDown" or "ArrowUp":
+                    Open();
+                    break;
+                case "Home" when Options.Count > 0:
+                    await PickAsync(Options[0], close: false);
+                    break;
+                case "End" when Options.Count > 0:
+                    await PickAsync(Options[^1], close: false);
+                    break;
+                case { Length: 1 } letter when !e.CtrlKey && !e.MetaKey && !e.AltKey && TypeAhead(letter, CurrentIndex()) is var hit and >= 0:
+                    await PickAsync(Options[hit], close: false);
+                    break;
+            }
+
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case "ArrowDown":
+                _active = Math.Min(_active + 1, Options.Count - 1);
+                break;
+            case "ArrowUp":
+                _active = Math.Max(_active - 1, 0);
+                break;
+            case "Home":
+                _active = 0;
+                break;
+            case "End":
+                _active = Options.Count - 1;
+                break;
+            case "Enter" or " " or "Tab" when _active >= 0 && _active < Options.Count:
+                await PickAsync(Options[_active]);
+                break;
+            case "Escape":
+                Close();
+                break;
+            case { Length: 1 } letter when TypeAhead(letter, _active) is var hit and >= 0:
+                _active = hit;
+                break;
+        }
+    }
+
+    /// <summary>The next option after <paramref name="from"/> whose label starts with <paramref name="letter"/>, wrapping around.</summary>
+    private int TypeAhead(string letter, int from)
+    {
+        for (var step = 1; step <= Options.Count; step++)
+        {
+            var i = (from + step + Options.Count) % Options.Count;
+            if (Options[i].Label.StartsWith(letter, StringComparison.OrdinalIgnoreCase))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private async Task PickAsync(SelectOption<TValue> option, bool close = true)
+    {
+        if (close)
+        {
+            Close();
+        }
+
+        if (!IsCurrent(option.Value))
+        {
+            await ValueChanged.InvokeAsync(option.Value);
+        }
+    }
+}

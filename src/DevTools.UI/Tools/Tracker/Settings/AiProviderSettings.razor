@@ -1,0 +1,401 @@
+@namespace DevTools.UI.Tools.Tracker
+@* Settings → AI providers: one card per provider (Claude, OpenAI, Azure AI Foundry, Local model). Each change saves
+   at once; keys go to the encrypted secret store and are never shown again (the field only says one is saved).
+   The Local model card has server presets and an optional key. Local and OpenAI have a Thinking switch (for OpenAI
+   it also picks the Responses API over Chat Completions). The model field is a Combobox: any ID can be typed, and
+   the list only holds the models the provider reports for this key or server (ModelCatalog), read when the card
+   opens, after a key or endpoint is saved, and on "Refresh models". Azure can't list deployments with a key, so
+   its field has no list. *@
+@implements IDisposable
+@inject AiSettings Ai
+@inject ConnectionTester Tester
+@inject ModelCatalog Catalog
+@inject ToastService Toasts
+@using DevTools.AI
+
+@foreach (var p in _providers)
+{
+    var provider = p.Provider;
+    var open = _open == provider;
+    var id = provider.ToString().ToLowerInvariant();
+    <div class="provider @(open ? "is-open" : null)" data-provider="@id">
+        <div class="provider-head" role="button" tabindex="0" aria-expanded="@(open ? "true" : "false")"
+             @onclick="() => ToggleCardAsync(provider)">
+            <span class="provider-logo">@Logo(provider)</span>
+            <div class="grow">
+                <div><b>@AiProviders.Name(provider)</b></div>
+                <div class="subtle small">@Summary(p)</div>
+            </div>
+            @if (p.IsDefault)
+            {
+                <span class="badge badge-accent">Default</span>
+            }
+            else
+            {
+                <button class="btn btn-sm btn-ghost" data-act="make-default" @onclick:stopPropagation @onclick="() => Ai.SetDefaultAsync(provider)">Make default</button>
+            }
+            @if (p.IsReady)
+            {
+                <span class="badge badge-ok"><span class="dot"></span>Connected</span>
+            }
+            <Icon Name="@(open ? "chevron-up" : "chevron-down")" Class="icon-sm subtle" />
+        </div>
+        @if (open)
+        {
+            <div class="provider-body">
+                @if (provider == AiProvider.Local)
+                {
+                    <div class="full row-wrap">
+                        <span class="field-label">Server</span>
+                        @foreach (var preset in AiProviders.LocalPresets)
+                        {
+                            <button class="btn btn-sm" type="button" data-preset="@preset.Name" @onclick="() => UsePresetAsync(preset)">@preset.Name</button>
+                        }
+                        <span class="subtle small">or any OpenAI-compatible URL</span>
+                    </div>
+                }
+                @if (AiProviders.NeedsEndpoint(provider))
+                {
+                    <label class="field full">
+                        <span class="field-label">Endpoint</span>
+                        <input class="input mono" id="endpoint-@id" placeholder="@EndpointPlaceholder(provider)" value="@p.Endpoint"
+                               @onchange="e => SetEndpointAsync(provider, e.Value?.ToString())" />
+                    </label>
+                }
+                @* A div, not a <label>: a label would send clicks in the suggestion list back to the input. *@
+                <div class="field">
+                    <label class="field-label" for="model-@id">@(provider == AiProvider.AzureFoundry ? "Deployment / model ID" : "Model ID")</label>
+                    @if (ModelCatalog.CanList(provider))
+                    {
+                        var listing = _listing.Contains(provider);
+                        <div class="row">
+                            <Combobox Id="@($"model-{id}")" Class="grow" Value="@p.Model" Options="ModelOptions(provider)"
+                                      Placeholder="@ModelPlaceholder(p)" ValueChanged="v => Ai.SetModelAsync(provider, v)" />
+                            <button class="btn btn-sm" type="button" data-act="refresh-models" title="@RefreshTitle(provider)"
+                                    disabled="@(listing || !CanListNow(p))" @onclick="() => LoadModelsAsync(provider, force: true, announce: true)">
+                                <Icon Name="refresh" Class="icon-sm" />@(listing ? "Reading…" : "Refresh models")
+                            </button>
+                        </div>
+                    }
+                    else
+                    {
+                        <Combobox Id="@($"model-{id}")" Value="@p.Model" Options="ModelOptions(provider)"
+                                  Placeholder="@ModelPlaceholder(p)" ValueChanged="v => Ai.SetModelAsync(provider, v)" />
+                    }
+                </div>
+                <label class="field">
+                    <span class="field-label">@(AiProviders.RequiresKey(provider) ? "API key" : "API key (optional)")</span>
+                    <div class="input-group">
+                        <Icon Name="key" Class="icon-sm" />
+                        @* The saved key is never sent back to the page; typing a new one replaces it when the field loses focus. *@
+                        <input type="@(_showKey ? "text" : "password")" class="mono" autocomplete="off" spellcheck="false" id="key-@id"
+                               placeholder="@(p.HasKey ? "Saved — paste a new key to replace it" : AiProviders.KeyPrefix(provider))"
+                               @bind="_keyInput" @bind:event="oninput" @onblur="() => SaveKeyAsync(provider)" />
+                        @* DEV NOTE: a click starts with mousedown, which moves focus to the button and fires the input's blur.
+                           Blur saves and clears the typed key, so the eye used to "show" an empty field. preventDefault on
+                           mousedown keeps focus in the input (the same trick as e.preventDefault() in a React onMouseDown). *@
+                        <button class="icon-btn" type="button" data-act="toggle-key" aria-pressed="@(_showKey ? "true" : "false")"
+                                aria-label="@(_showKey ? "Hide key" : "Show key")" title="@(_showKey ? "Hide key" : "Show key")"
+                                @onmousedown:preventDefault @onclick="() => _showKey = !_showKey">
+                            <Icon Name="@(_showKey ? "eye-off" : "eye")" Class="icon-sm" />
+                        </button>
+                    </div>
+                </label>
+                @if (AiProviders.HasThinkingSwitch(provider))
+                {
+                    @* Thinking models (qwen3, gpt-oss, GPT-5…) reason before answering: more accurate on multi-part captures, slower. *@
+                    <div class="full">
+                        <label class="switch">
+                            <input type="checkbox" id="thinking-@id" checked="@p.Thinking"
+                                   @onchange="e => SetThinkingAsync(provider, e.Value is true)" />
+                            Let the model think before answering
+                        </label>
+                        <div class="subtle small">@ThinkingHelp(provider)</div>
+                    </div>
+                }
+                @if (provider == AiProvider.Local)
+                {
+                    <div class="full subtle small" id="local-help">
+                        Runs on this machine — nothing leaves it. Pick a model that supports tool calling (e.g. qwen3, llama3.1).
+                        The first request can be slow while the model loads (timeout @((int)AiProviders.Timeout(provider).TotalSeconds) s).
+                        In Docker use <span class="mono">http://host.docker.internal:11434/v1</span>.
+                    </div>
+                }
+                <div class="full row-wrap">
+                    <button class="btn btn-sm" data-act="test" disabled="@(_testing || !p.IsReady)" @onclick="() => TestAsync(provider)">
+                        <Icon Name="bolt" Class="icon-sm" />@(_testing ? "Testing…" : "Test connection")
+                    </button>
+                    <span class="small conn-result" role="status">@TestResult(provider)</span>
+                    <span class="grow"></span>
+                    @if (p.HasKey)
+                    {
+                        @if (_confirmRemove == provider)
+                        {
+                            <span class="confirm-inline">Remove the saved key?
+                                <button class="btn btn-sm btn-danger" data-act="remove-key-confirm" @onclick="() => RemoveKeyAsync(provider)">Remove</button>
+                                <button class="btn btn-sm btn-ghost" @onclick="() => _confirmRemove = null">Keep</button>
+                            </span>
+                        }
+                        else
+                        {
+                            <button class="btn btn-sm btn-ghost btn-danger" data-act="remove-key" @onclick="() => _confirmRemove = provider"><Icon Name="trash" Class="icon-sm" />Remove key</button>
+                        }
+                    }
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private IReadOnlyList<AiProviderStatus> _providers = [];
+    private AiProvider? _open;
+    private AiProvider? _confirmRemove;
+    private string _keyInput = "";
+    private bool _showKey;
+    private bool _testing;
+    private readonly Dictionary<AiProvider, ConnectionResult> _results = [];
+
+    // Per provider: the models it reported, why it could not be asked, and which lists are being read right now.
+    // Kept while the drawer is open, so reopening a card doesn't ask again; Refresh models does.
+    private readonly Dictionary<AiProvider, IReadOnlyList<string>> _models = [];
+    private readonly Dictionary<AiProvider, string> _modelErrors = [];
+    private readonly HashSet<AiProvider> _listing = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        Ai.Changed += OnAiChanged;
+        await LoadAsync();
+        // Open the default provider, or the first one, like the mockup.
+        _open = _providers.FirstOrDefault(p => p.IsDefault)?.Provider ?? AiProvider.Claude;
+    }
+
+    // DEV NOTE: the first list is read after the first render, so the drawer shows at once and the list fills in
+    // (React: a fetch in useEffect rather than before mounting). StateHasChanged is the re-render call.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && _open is { } open)
+        {
+            await LoadModelsAsync(open);
+            StateHasChanged();
+        }
+    }
+
+    private async Task ToggleCardAsync(AiProvider provider)
+    {
+        _open = _open == provider ? null : provider;
+        if (_open is not null)
+        {
+            await LoadModelsAsync(provider);
+        }
+    }
+
+    private async Task LoadAsync() => _providers = await Ai.GetAllAsync();
+
+    // DEV NOTE: settings can change from another component (or another tab), so reload and re-render on the
+    // renderer's own context — the same InvokeAsync pattern as ShellComponentBase.
+    private void OnAiChanged() => _ = InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    private async Task SaveKeyAsync(AiProvider provider)
+    {
+        var key = _keyInput.Trim();
+        if (key.Length == 0)
+        {
+            return;
+        }
+
+        await Ai.SetKeyAsync(provider, key);
+        _keyInput = "";
+        _showKey = false;
+        _results.Remove(provider);
+        Toasts.Show($"{AiProviders.Name(provider)} key saved", "check");
+        // A new key can reach other models: read the list again, with the saved key.
+        await LoadAsync();
+        await LoadModelsAsync(provider, force: true);
+    }
+
+    private async Task RemoveKeyAsync(AiProvider provider)
+    {
+        await Ai.RemoveKeyAsync(provider);
+        _confirmRemove = null;
+        _results.Remove(provider);
+        if (AiProviders.RequiresKey(provider))
+        {
+            _models.Remove(provider);
+            _modelErrors.Remove(provider);
+        }
+        Toasts.Show($"{AiProviders.Name(provider)} key removed", "trash");
+    }
+
+    private async Task TestAsync(AiProvider provider)
+    {
+        // A key typed but not yet blurred still counts: save it first.
+        await SaveKeyAsync(provider);
+        if (await Ai.GetConfigAsync(provider) is not { } config)
+        {
+            return;
+        }
+
+        _testing = true;
+        try
+        {
+            _results[provider] = await Tester.TestAsync(config);
+        }
+        finally
+        {
+            _testing = false;
+        }
+    }
+
+    private async Task SetEndpointAsync(AiProvider provider, string? endpoint)
+    {
+        await Ai.SetEndpointAsync(provider, endpoint);
+        _results.Remove(provider);
+        // The old list belonged to the old server.
+        _models.Remove(provider);
+        _modelErrors.Remove(provider);
+        await LoadAsync();
+        await LoadModelsAsync(provider);
+    }
+
+    private async Task SetThinkingAsync(AiProvider provider, bool thinking)
+    {
+        await Ai.SetThinkingAsync(provider, thinking);
+        _results.Remove(provider); // a test result no longer describes the new setting
+    }
+
+    private static string ThinkingHelp(AiProvider provider) => provider == AiProvider.OpenAI
+        ? "On: the Responses API (/v1/responses), where the model can reason and call tools together — more accurate, slower. "
+          + "Off: Chat Completions (/v1/chat/completions) without reasoning — faster. A restricted key needs the endpoint you use."
+        : "More accurate when one capture mentions several things; turn off for faster answers (about 5× quicker with qwen3).";
+
+    private async Task UsePresetAsync(LocalServerPreset preset)
+    {
+        await SetEndpointAsync(AiProvider.Local, preset.Endpoint);
+        Toasts.Show($"Endpoint set to {preset.Name}", "check");
+    }
+
+    /// <summary>
+    /// Reads the provider's model list unless it was read already (<paramref name="force"/> reads it again). Skipped
+    /// for Azure, for a cloud provider without a saved key and for a local card without an endpoint.
+    /// </summary>
+    private async Task LoadModelsAsync(AiProvider provider, bool force = false, bool announce = false)
+    {
+        if (_providers.FirstOrDefault(p => p.Provider == provider) is not { } status || !CanListNow(status) || _listing.Contains(provider)
+            || (!force && (_models.ContainsKey(provider) || _modelErrors.ContainsKey(provider))))
+        {
+            return;
+        }
+
+        _listing.Add(provider);
+        _modelErrors.Remove(provider);
+        try
+        {
+            var models = await Catalog.ListAsync(provider, status.Endpoint, await Ai.GetKeyAsync(provider));
+            _models[provider] = models;
+            if (models.Count == 0)
+            {
+                _modelErrors[provider] = provider == AiProvider.Local
+                    ? "The server has no models yet — pull or load one first."
+                    : "This key has no models available.";
+            }
+            else
+            {
+                if (announce)
+                {
+                    Toasts.Show($"Found {models.Count} model{(models.Count == 1 ? "" : "s")}", "refresh");
+                }
+
+                // Local, nothing chosen yet: take the first, so the card becomes ready in one click. Cloud lists start
+                // with the newest (often the priciest) model, so there the choice stays with the user.
+                if (provider == AiProvider.Local && status.Model.Length == 0)
+                {
+                    await Ai.SetModelAsync(provider, models[0]);
+                }
+            }
+        }
+        catch (ModelCatalogException ex)
+        {
+            _models.Remove(provider);
+            _modelErrors[provider] = ex.Message;
+        }
+        finally
+        {
+            _listing.Remove(provider);
+        }
+    }
+
+    /// <summary>The provider can list models and has what it needs: a saved key (cloud) or an endpoint (local).</summary>
+    private static bool CanListNow(AiProviderStatus p) =>
+        ModelCatalog.CanList(p.Provider)
+        && (p.HasKey || !AiProviders.RequiresKey(p.Provider))
+        && (!AiProviders.NeedsEndpoint(p.Provider) || !string.IsNullOrWhiteSpace(p.Endpoint));
+
+    private static string RefreshTitle(AiProvider provider) => provider == AiProvider.Local
+        ? "Read the models the server has"
+        : $"Read the models your {AiProviders.Name(provider)} key can use";
+
+    // Only what the provider reported: never a built-in guess that may not exist for this key or server.
+    private IReadOnlyList<string> ModelOptions(AiProvider provider) => _models.GetValueOrDefault(provider) ?? [];
+
+    private static string Summary(AiProviderStatus p)
+    {
+        var model = p.Model.Length > 0 ? p.Model : "no model set";
+        if (!AiProviders.RequiresKey(p.Provider))
+        {
+            // No key to report; the server's address says more.
+            return Uri.TryCreate(p.Endpoint, UriKind.Absolute, out var uri) ? $"{uri.Authority} · {model}" : "Not configured";
+        }
+
+        return p.HasKey ? $"Key saved · {model}" : "Not configured";
+    }
+
+    private RenderFragment TestResult(AiProvider provider) => builder =>
+    {
+        if (_modelErrors.TryGetValue(provider, out var listError) && !_results.ContainsKey(provider))
+        {
+            builder.OpenElement(0, "span");
+            builder.AddAttribute(1, "class", "text-err");
+            builder.AddContent(2, $"✕ {listError}");
+            builder.CloseElement();
+            return;
+        }
+
+        if (!_results.TryGetValue(provider, out var r))
+        {
+            builder.AddContent(3, "Not tested");
+            return;
+        }
+
+        builder.OpenElement(4, "span");
+        builder.AddAttribute(5, "class", r.Ok ? "text-ok" : "text-err");
+        builder.AddContent(6, r.Ok
+            ? $"✓ Connected · {r.Milliseconds} ms · {(r.ToolCalling ? "tool calling supported" : "tool calling not confirmed")}{(r.Note is { } note ? " — " + note : "")}"
+            : $"✕ {r.Error}");
+        builder.CloseElement();
+    };
+
+    private string ModelPlaceholder(AiProviderStatus p) =>
+        AiProviders.ExampleModel(p.Provider) is not { } example ? "Your deployment name"
+        : _listing.Contains(p.Provider) ? "Reading models…"
+        : ModelOptions(p.Provider).Count > 0 ? "Pick or type a model ID"
+        : CanListNow(p) ? $"Any model ID, e.g. {example}"
+        : AiProviders.RequiresKey(p.Provider) ? "Save a key to list the models" : "Set the endpoint to list the models";
+
+    private static string EndpointPlaceholder(AiProvider provider) =>
+        provider == AiProvider.Local ? AiProviders.LocalPresets[0].Endpoint : "https://<resource>.services.ai.azure.com/openai/v1";
+
+    private static string Logo(AiProvider provider) => provider switch
+    {
+        AiProvider.Claude => "An",
+        AiProvider.OpenAI => "Op",
+        AiProvider.AzureFoundry => "Az",
+        _ => "Lo",
+    };
+
+    public void Dispose() => Ai.Changed -= OnAiChanged;
+}

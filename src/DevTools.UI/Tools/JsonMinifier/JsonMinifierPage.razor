@@ -1,0 +1,204 @@
+@* JSON Minifier (v1.2.0). Layout from the JSON Minifier frames in the Penpot design: two toolbars (input, options), size panel,
+   input | output split, status bar. State and actions live in JsonMinifierPage.razor.cs. *@
+@page "/tools/json-minifier"
+@using DevTools.Core.Json
+@using DevTools.Core.JsonMinifier
+
+<ShellPage Tool="_tool" Actions="_actions" HasEditor />
+
+<HeadContent>
+    <link rel="stylesheet" href="@Assets["_content/devtools-ui/css/json-minifier.css"]" />
+</HeadContent>
+
+<div class="jm-page @(IsEmpty ? "is-empty" : null)">
+    <div class="toolbar">
+        <button class="btn btn-sm" @onclick="PasteAsync"><Icon Name="clipboard" Class="icon-sm" />Paste</button>
+        <button class="btn btn-sm" data-tip="Open file (@JsonMinifierTool.OpenFileKeys.ToDisplayString(Platform))" @onclick="Js.OpenFileAsync"><Icon Name="file" Class="icon-sm" />Open file</button>
+        <button class="btn btn-sm" @onclick="ReadClipboardAsync"><Icon Name="clipboard" Class="icon-sm" />Clipboard</button>
+        <span class="jm-drop-hint hide-narrow"><Icon Name="upload" Class="icon-sm" />or drop a .json file anywhere</span>
+        <span class="spacer"></span>
+        <button class="icon-btn" id="jm-clear" data-tip="Clear (Undo available) · @JsonMinifierTool.ClearKeys.ToDisplayString(Platform)" aria-label="Clear" @onclick="ClearAsync"><Icon Name="trash" Class="icon-sm" /></button>
+    </div>
+
+    <div class="toolbar" aria-label="Options">
+        <div class="seg" id="jm-mode" role="group" aria-label="Mode">
+            <button class="@On(_layout == JsonLayout.Minify)" aria-pressed="@Pressed(_layout == JsonLayout.Minify)" data-tip="@JsonMinifierTool.MinifyKeys.ToDisplayString(Platform)"
+                    @onclick="() => SetLayoutAsync(JsonLayout.Minify)"><Icon Name="minifier" Class="icon-sm" /> Minify</button>
+            <button class="@On(_layout == JsonLayout.Pretty)" aria-pressed="@Pressed(_layout == JsonLayout.Pretty)" data-tip="@JsonMinifierTool.PrettyKeys.ToDisplayString(Platform)"
+                    @onclick="() => SetLayoutAsync(JsonLayout.Pretty)"><Icon Name="braces" Class="icon-sm" /> Pretty-print</button>
+        </div>
+        @* Dimmed and inert while minifying (the mockup's .opt.is-off); the palette's indent actions still switch to pretty-print. *@
+        <span class="jm-opt @(_layout == JsonLayout.Minify ? "is-off" : null)" id="jm-indent-opt" inert="@(_layout == JsonLayout.Minify)" aria-disabled="@Pressed(_layout == JsonLayout.Minify)">
+            <span class="jm-opt-label">Indent</span>
+            <span class="seg" id="jm-indent" role="group" aria-label="Indent">
+                <button class="@On(_indent == IndentStyle.TwoSpaces)" aria-pressed="@Pressed(_indent == IndentStyle.TwoSpaces)" @onclick="() => SetIndentAsync(IndentStyle.TwoSpaces)">2 spaces</button>
+                <button class="@On(_indent == IndentStyle.FourSpaces)" aria-pressed="@Pressed(_indent == IndentStyle.FourSpaces)" @onclick="() => SetIndentAsync(IndentStyle.FourSpaces)">4 spaces</button>
+                <button class="@On(_indent == IndentStyle.Tab)" aria-pressed="@Pressed(_indent == IndentStyle.Tab)" @onclick="() => SetIndentAsync(IndentStyle.Tab)">Tab</button>
+            </span>
+        </span>
+        <label class="switch" data-tip="Sorts object keys in the output only">
+            <input type="checkbox" id="jm-sort" checked="@_sortKeys" @onchange="ToggleSortAsync" /> Sort keys
+        </label>
+        <span class="spacer"></span>
+        <button class="btn btn-sm" id="jm-download" disabled="@(_result.Output is null)" data-tip="Download (@JsonMinifierTool.DownloadKeys.ToDisplayString(Platform))" @onclick="DownloadAsync"><Icon Name="download" Class="icon-sm" /><span class="hide-narrow">Download</span></button>
+        <button class="btn btn-sm btn-primary" id="jm-copy" disabled="@(_result.Output is null)" @onclick="CopyOutputAsync"><Icon Name="copy" Class="icon-sm" />Copy output <span class="hide-narrow jm-copy-keys"><Keys Chord="JsonMinifierTool.CopyOutputKeys" /></span></button>
+    </div>
+
+    <div class="jm-work">
+        @if (_result.Error is { } error)
+        {
+            <div class="callout callout-err" id="jm-callout">
+                <Icon Name="alert-circle" />
+                <div class="grow">
+                    <div class="callout-title">@MinifierText.ErrorTitle(error)</div>
+                    @if (_result.Jsonc is { } jsonc && !_stripJsonc)
+                    {
+                        <div class="small">@MinifierText.JsoncExplanation(jsonc)</div>
+                        <div class="row-wrap jm-callout-actions">
+                            <button class="btn btn-sm" id="jm-strip" @onclick="StripJsoncAsync"><Icon Name="sparkles" Class="icon-sm" />@MinifierText.StripButton(_layout)</button>
+                            <span class="subtle xsmall">Changes the output only — your input stays as typed.</span>
+                        </div>
+                    }
+                    else if (error.Hint is { } hint && error.Code != "comment")
+                    {
+                        @* The parser's comment hint points to this tool's Strip action, which is not offered when the
+                           input has another error besides its comments. *@
+                        <div class="small muted">@hint</div>
+                    }
+                </div>
+            </div>
+        }
+
+        @if (_result.Sizes is { } sizes)
+        {
+            var change = MinifierText.Classify(sizes.ChangePercent);
+            <div class="panel jm-sizes" id="jm-sizes">
+                <span class="jm-big"><span id="jm-size-in">@MinifierText.FormatSize(sizes.InputBytes)</span> <span class="jm-arrow">→</span> <span id="jm-size-out">@MinifierText.FormatSize(sizes.OutputBytes)</span></span>
+                <span class="badge @(change switch { SizeChange.Smaller => "badge-ok", SizeChange.Larger => "badge-warn", _ => null })" id="jm-change">@MinifierText.FormatChange(sizes.ChangePercent)</span>
+                <div class="jm-bars" aria-hidden="true">
+                    <div class="jm-bar"><span>Input</span><span class="track"><span class="fill" style="width:100%"></span></span></div>
+                    <div class="jm-bar"><span>Output</span><span class="track"><span class="fill out" id="jm-bar-out" style="width:@(MinifierText.OutputBarPercent(sizes).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))%"></span></span></div>
+                </div>
+                <span class="muted small hide-narrow" id="jm-lines">@MinifierText.Lines(sizes)</span>
+            </div>
+        }
+
+        <div class="split jm-split">
+            <div class="pane jm-input">
+                <div class="editor">
+                    <div class="editor-head">
+                        <Icon Name="file" Class="icon-sm" />
+                        <span class="name" id="jm-file-name">@_fileName</span>
+                        <span class="subtle hide-narrow">input</span>
+                        @if (_result.Error is not null)
+                        {
+                            <span class="badge badge-err" id="jm-badge"><span class="dot"></span>1 error</span>
+                        }
+                    </div>
+                    <div class="jm-editor-body">
+                        <CodeEditor @ref="_editor" Value="@_text" ValueChanged="OnTextChangedAsync" Language="json" Markers="_markers"
+                                    DebounceMs="DebounceMs" CursorChanged="OnCursorChanged" Replaced="OnReplaced" AriaLabel="JSON input" Class="jm-code jm-input-code" />
+                        @if (IsEmpty && _loaded)
+                        {
+                            <div class="jm-empty-wrap">
+                                <div class="empty jm-empty">
+                                    <div class="empty-icon"><Icon Name="minifier" /></div>
+                                    <h3>Type, paste or drop JSON to minify or pretty-print</h3>
+                                    <p>Output updates as you type, with the size before and after. Numbers and strings are copied exactly — nothing is re-encoded.</p>
+                                    <div class="row-wrap">
+                                        <button class="btn btn-primary" @onclick="PasteAsync"><Icon Name="clipboard" Class="icon-sm" />Paste <Keys Chord="_pasteKeys" /></button>
+                                        <button class="btn" @onclick="Js.OpenFileAsync"><Icon Name="file" Class="icon-sm" />Open file…</button>
+                                        <button class="btn" @onclick="ReadClipboardAsync"><Icon Name="clipboard" Class="icon-sm" />Read clipboard</button>
+                                        <button class="btn btn-ghost" @onclick="LoadSampleAsync"><Icon Name="sparkles" Class="icon-sm" />Load sample</button>
+                                    </div>
+                                    <div class="subtle jm-empty-hint"><Icon Name="upload" Class="icon-sm" /> Drop a .json or .jsonc file here — or click into the input editor and start typing.</div>
+                                </div>
+                            </div>
+                        }
+                        <div class="jm-drop-overlay"><Icon Name="upload" /> Drop to open</div>
+                    </div>
+                    <div class="editor-foot">
+                        <span id="jm-cursor">Ln @_cursor.Line, Col @_cursor.Column</span>
+                        <span>@(_bom ? "UTF-8 BOM" : "UTF-8")</span>
+                        <span>@(JsonFormatter.DetectNewLine(_text) == "\r\n" ? "CRLF" : "LF")</span>
+                        <span class="push">@_inputIndent.Label.ToLowerInvariant() · @MinifierText.FormatSize(_inputBytes)</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="divider jm-divider" title="Drag to resize · double-click to reset"><span class="grip"></span></div>
+
+            <div class="pane jm-output">
+                <div class="editor">
+                    <div class="editor-head">
+                        <Icon Name="file" Class="icon-sm" />
+                        <span class="name" id="jm-out-name">@OutputName</span>
+                        <span class="subtle hide-narrow">output · read-only</span>
+                        <span class="grow"></span>
+                        <button class="icon-btn" data-tip="Copy output" aria-label="Copy output" disabled="@(_result.Output is null)" @onclick="CopyOutputAsync"><Icon Name="copy" Class="icon-sm" /></button>
+                        <button class="icon-btn" data-tip="Download" aria-label="Download output" disabled="@(_result.Output is null)" @onclick="DownloadAsync"><Icon Name="download" Class="icon-sm" /></button>
+                    </div>
+                    <div class="jm-editor-body">
+                        <CodeEditor Value="@_output" ReadOnly Language="json" WordWrap="@(_layout == JsonLayout.Minify)" AriaLabel="JSON output" Class="jm-code jm-output-code" />
+                        @if (_result.Error is not null || _tooLarge is not null)
+                        {
+                            <div class="jm-out-empty" id="jm-no-output">
+                                <Icon Name="circle-slash" />
+                                <span>@(_tooLarge is null ? "No output — fix the input, or strip comments to continue." : "No output — the input is over the 50 MB limit.")</span>
+                            </div>
+                        }
+                    </div>
+                    <div class="editor-foot">
+                        <span class="jm-fidelity"><Icon Name="lock" Class="icon-sm" />Numbers, strings and escapes copied byte-for-byte</span>
+                        @if (_result.Sizes is { } outSizes)
+                        {
+                            <span class="push" id="jm-out-foot">@MinifierText.OutputFoot(_layout, _indent, outSizes.OutputLines)</span>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="statusbar">
+        @if (_restored)
+        {
+            <span id="jm-restored"><Icon Name="history" Class="icon-sm" />Restored from last session</span>
+        }
+        @if (_tooLarge is not null)
+        {
+            <span class="err" id="jm-status"><Icon Name="alert-circle" Class="icon-sm" />@_tooLarge</span>
+        }
+        else
+        {
+            @if (_largeInput)
+            {
+                <span class="warn" id="jm-large"><Icon Name="alert" Class="icon-sm" />Large input — output updates when you stop typing for 1 s</span>
+            }
+            @if (_result.Error is { } statusError)
+            {
+                <span class="err" id="jm-status"><Icon Name="alert-circle" Class="icon-sm" />Invalid at @statusError.At</span>
+            }
+            else if (_result.Output is not null)
+            {
+                <span class="ok" id="jm-status"><Icon Name="check-circle" Class="icon-sm" />Valid JSON · @FormatDuration(_result.Elapsed)</span>
+            }
+        }
+        @if (_tooLargeToSave)
+        {
+            <span class="warn">Input too large to restore next time</span>
+        }
+        @if (_optionsSaved)
+        {
+            <span class="push hide-narrow" id="jm-options-saved">Options saved · @MinifierText.OptionsLabel(Options)</span>
+        }
+    </div>
+</div>
+
+@code {
+    private static readonly KeyChord _pasteKeys = new("Mod+V");
+
+    private static string? On(bool on) => on ? "is-on" : null;
+
+    private static string Pressed(bool on) => on ? "true" : "false";
+}

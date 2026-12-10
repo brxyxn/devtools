@@ -1,0 +1,138 @@
+@* v1.15.0 Time tab (Time report frame): one week, Monday first. One row per task / ticket with time that week, a
+   column per day, the total (against the estimate when there is one), a footer of day totals. Today's column is
+   highlighted. A cell opens Edit time for that item and day. In-app only: no export, no copy. *@
+@using System.Globalization
+@using DevTools.Core.Tracker
+
+<section data-view="time">
+    <div class="view-head time-head">
+        <button class="icon-btn icon-btn-box" id="week-prev" aria-label="Previous week" @onclick="() => Page.ShowWeekAsync(-1)"><Icon Name="chevron-left" Class="icon-sm" /></button>
+        <h2 id="week-title">@WeekTitle</h2>
+        <span class="muted" id="week-range">@TimeReport.RangeLabel(Page.ReportWeek)</span>
+        <button class="icon-btn icon-btn-box" id="week-next" aria-label="Next week" disabled="@Page.IsThisWeek" @onclick="() => Page.ShowWeekAsync(1)"><Icon Name="chevron-right" Class="icon-sm" /></button>
+        @if (!Page.IsThisWeek)
+        {
+            <button class="btn btn-sm btn-ghost" id="week-this" @onclick="() => Page.ShowWeekAsync(0)">This week</button>
+        }
+        <span class="grow"></span>
+        @if (Report.Rows.Count > 0)
+        {
+            <span class="muted small" id="time-summary">@Summary</span>
+        }
+    </div>
+
+    @if (Report.Rows.Count == 0)
+    {
+        <div class="empty" id="time-empty">
+            <div class="empty-icon"><Icon Name="clock" Class="icon-lg" /></div>
+            <h3>Nothing tracked this week</h3>
+            <p>Time counts while a task is Doing.</p>
+        </div>
+    }
+    else
+    {
+        <div class="time-table-wrap">
+            <table class="time-table" id="time-table">
+                <thead>
+                    <tr>
+                        <th class="t-item">Item</th>
+                        @for (var d = 0; d < 7; d++)
+                        {
+                            var day = Page.ReportWeek.AddDays(d);
+                            <th class="t-day @(day == Page.Today ? "is-today" : null)">@day.ToString("ddd d", CultureInfo.InvariantCulture)</th>
+                        }
+                        <th class="t-total">Total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in Report.Rows)
+                    {
+                        <tr data-row="@row.Item.Id">
+                            <td class="t-item">
+                                <div class="t-item-in">
+                                    <span class="t-title" title="@row.Item.Title">@row.Item.Title</span>
+                                    @if (row.Item.TicketKey is { } key)
+                                    {
+                                        <span class="chip">@key</span>
+                                    }
+                                </div>
+                            </td>
+                            @for (var d = 0; d < 7; d++)
+                            {
+                                var day = Page.ReportWeek.AddDays(d);
+                                var value = row.Days[d];
+                                var item = row.Item;
+                                var cell = $"{item.Id}-{d}";
+                                <td class="t-day @(day == Page.Today ? "is-today" : null)">
+                                    <button class="t-cell" data-cell="@cell" aria-label="Edit time on @day.ToString("dddd d", CultureInfo.InvariantCulture) for @item.Title"
+                                            @onclick="() => Page.OpenTimeEditAsync(item, day, CellSelector(cell))">@(value > TimeSpan.Zero ? TimeFormat.Short(value) : "")</button>
+                                </td>
+                            }
+                            <td class="t-total @EstimateClass(row.Estimate)">
+                                <span class="time-val">@TimeFormat.Long(row.Total)</span>@if (row.Item.EstimateMinutes is { } estimate)
+                                {
+                                    <span class="time-est"> / @TimeFormat.Minutes(estimate)</span>
+                                    @if (row.Estimate == EstimateState.Beaten)
+                                    {
+                                        <span class="time-ok"> ✓</span>
+                                    }
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <td class="t-item">Total</td>
+                        @for (var d = 0; d < 7; d++)
+                        {
+                            var day = Page.ReportWeek.AddDays(d);
+                            <td class="t-day @(day == Page.Today ? "is-today" : null)">@(Report.DayTotals[d] > TimeSpan.Zero ? TimeFormat.Short(Report.DayTotals[d]) : "")</td>
+                        }
+                        <td class="t-total t-grand" id="time-week-total">@TimeFormat.Long(Report.Total)</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    }
+</section>
+
+@code {
+    [CascadingParameter] public TrackerPage Page { get; set; } = default!;
+
+    private TimeReport Report => Page.Report ?? TimeReport.Empty(Page.ReportWeek);
+
+    private string WeekTitle
+    {
+        get
+        {
+            var weeks = (Page.ReportWeek.DayNumber - TimeMath.WeekStart(Page.Today).DayNumber) / 7;
+            return weeks switch
+            {
+                0 => "This week",
+                -1 => "Last week",
+                1 => "Next week",
+                < 0 => $"{-weeks} weeks ago",
+                _ => $"In {weeks} weeks",
+            };
+        }
+    }
+
+    private string Summary
+    {
+        get
+        {
+            var text = $"{TimeFormat.Long(Report.Total)} tracked · {Report.Rows.Count} {(Report.Rows.Count == 1 ? "item" : "items")}";
+            return Report.EstimatesFinished > 0 ? $"{text} · beat {Report.EstimatesBeaten} of {Report.EstimatesFinished} estimates" : text;
+        }
+    }
+
+    private static string CellSelector(string cell) => $"[data-cell='{cell}']";
+
+    private static string? EstimateClass(EstimateState state) => state switch
+    {
+        EstimateState.Over => "is-over",
+        EstimateState.Beaten => "is-beaten",
+        _ => null,
+    };
+}

@@ -1,0 +1,66 @@
+@* The root HTML document. Rendered once on the server; after that the page talks to the server over a
+   SignalR (WebSocket) connection and only DOM diffs travel — "Interactive Server" render mode.
+
+   DEV NOTE: `@rendermode="InteractiveServer"` on Routes makes the whole app interactive (global
+   interactivity). Coming from React: imagine every component is a server component that can still handle
+   clicks, because event handlers run on the server and the server pushes the re-render to the browser.
+   This file itself is static: it renders once per full page load and can read the HTTP request. *@
+@using Microsoft.AspNetCore.Http
+@using Microsoft.Extensions.Hosting
+@inject ISettingsStore Settings
+@inject AppInfo Info
+@inject IHostEnvironment Environment
+<!DOCTYPE html>
+<html lang="en" data-theme="@_theme" data-theme-pref="@ShellCommands.ToJs(_themePreference)">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <base href="/" />
+    @* "System" theme: pick dark or light before the first paint, so there is no flash of the wrong theme.
+       shell.js takes over (and follows OS changes) once the app is interactive. *@
+    <script>
+        if (document.documentElement.dataset.themePref === 'system') {
+            document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        }
+    </script>
+    <ResourcePreloader />
+    @* DEV NOTE: @Assets["..."] maps a file to its fingerprinted URL (tokens.abc123.css) so browsers can
+       cache it forever and still pick up a new version after an update. *@
+    <link rel="icon" type="image/png" href="@Assets["_content/devtools-ui/img/favicon.png"]" />
+    <link rel="apple-touch-icon" href="@Assets["_content/devtools-ui/img/apple-touch-icon.png"]" />
+    <link rel="stylesheet" href="@Assets["_content/devtools-ui/css/tokens.css"]" />
+    <link rel="stylesheet" href="@Assets["_content/devtools-ui/css/app.css"]" />
+    @* Styles from *.razor.css files (CSS isolation), bundled by the build for this library. *@
+    <link rel="stylesheet" href="@Assets["_content/devtools-ui/DevTools.UI.bundle.scp.css"]" />
+    <ImportMap />
+    <HeadOutlet @rendermode="InteractiveServer" />
+</head>
+<body>
+    <Routes @rendermode="InteractiveServer" Platform="_platform" DesktopKeyboard="_desktopKeyboard" />
+    <div id="blazor-error-ui" role="alert">
+        Something went wrong. <a href="" class="reload">Reload</a>
+    </div>
+    <script src="@Assets["_framework/blazor.web.js"]"></script>
+</body>
+</html>
+
+@code {
+    // DEV NOTE: a [CascadingParameter] is a value provided by an ancestor without passing it through every
+    // level — React context. Blazor provides the current HttpContext to statically rendered components.
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+
+    private KeyPlatform _platform;
+    private bool _desktopKeyboard;
+    private ThemePreference _themePreference;
+    private string _theme = "dark";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var headers = HttpContext?.Request.Headers;
+        _platform = PlatformDetector.Detect(headers?["Sec-CH-UA-Platform"].ToString(), headers?.UserAgent.ToString(), OperatingSystem.IsMacOS());
+        _desktopKeyboard = DesktopKeyboard.IsOn(Info.Channel, Environment.IsDevelopment(), HttpContext?.Request.Cookies[DesktopKeyboard.TestCookie]);
+
+        _themePreference = await Settings.GetAsync(SettingKeys.Theme, ThemePreference.Dark);
+        _theme = _themePreference == ThemePreference.Light ? "light" : "dark";
+    }
+}

@@ -1,0 +1,275 @@
+@* JSON Normalizer (v1.3.0). Layout from the JSON Normalizer frames in the Penpot design: two toolbars (input, options), collision or
+   error callout, input | output split, rename summary, status bar. State and actions live in JsonNormalizerPage.razor.cs. *@
+@page "/tools/json-normalizer"
+@using DevTools.Core.JsonNormalizer
+@using Microsoft.AspNetCore.Components.Web.Virtualization
+
+<ShellPage Tool="_tool" Actions="_actions" HasEditor />
+
+<HeadContent>
+    <link rel="stylesheet" href="@Assets["_content/devtools-ui/css/json-normalizer.css"]" />
+</HeadContent>
+
+<div class="jn-page @(IsEmpty ? "is-empty" : null)">
+    <div class="toolbar">
+        <button class="btn btn-sm" @onclick="PasteAsync"><Icon Name="clipboard" Class="icon-sm" />Paste</button>
+        <button class="btn btn-sm" data-tip="Open file (@JsonNormalizerTool.OpenFileKeys.ToDisplayString(Platform))" @onclick="Js.OpenFileAsync"><Icon Name="file" Class="icon-sm" />Open file</button>
+        <button class="btn btn-sm" @onclick="ReadClipboardAsync"><Icon Name="clipboard" Class="icon-sm" />Clipboard</button>
+        <span class="jn-drop-hint hide-narrow"><Icon Name="upload" Class="icon-sm" />or drop a .json file anywhere</span>
+        <span class="spacer"></span>
+        <button class="btn btn-sm btn-ghost" id="jn-swap" data-tip="Use output as input" @onclick="SwapAsync"><Icon Name="swap" Class="icon-sm" /><span class="hide-narrow">Output → input</span></button>
+        <button class="icon-btn" id="jn-clear" data-tip="Clear (Undo available) · @JsonNormalizerTool.ClearKeys.ToDisplayString(Platform)" aria-label="Clear" @onclick="ClearAsync"><Icon Name="trash" Class="icon-sm" /></button>
+    </div>
+
+    <div class="toolbar" aria-label="Options">
+        <span class="jn-opt"><span class="jn-opt-label">Keys to</span>
+            <span class="seg" id="jn-case" role="group" aria-label="Keys to">
+                @foreach (var (target, keys) in _caseButtons)
+                {
+                    <button class="@On(_options.Case == target)" aria-pressed="@Pressed(_options.Case == target)" data-case="@target.ToString().ToLowerInvariant()"
+                            data-tip="@keys.ToDisplayString(Platform)" @onclick="() => SetCaseAsync(target)">@KeyCaseConverter.Label(target)</button>
+                }
+            </span>
+        </span>
+        <label class="switch" data-tip="Off: only the top-level keys are renamed">
+            <input type="checkbox" id="jn-recursive" checked="@_options.Recursive" @onchange="ToggleRecursiveAsync" /> Recursive
+        </label>
+        <span class="jn-opt"><span class="jn-opt-label">Acronyms</span>
+            <Select Id="jn-acronyms" Value="_options.Acronyms" ValueChanged="(AcronymStyle a) => SetAcronymsAsync(a)" Options="_acronymOptions" AriaLabel="Acronym handling" Class="jn-select" />
+        </span>
+        <label class="switch" data-tip="Sorts object keys in the output only">
+            <input type="checkbox" id="jn-sort" checked="@_options.SortKeys" @onchange="ToggleSortAsync" /> Sort keys
+        </label>
+        <span class="spacer"></span>
+        <span class="badge jn-lock" data-tip="String values, numbers and array order are never changed" aria-label="Keys only, values untouched"><Icon Name="lock" Class="icon-sm" /><span class="jn-lock-text">Keys only, values untouched</span></span>
+    </div>
+
+    <div class="jn-work">
+        @if (_result.Error is { } error)
+        {
+            <div class="callout callout-err" id="jn-error">
+                <Icon Name="alert-circle" />
+                <div class="grow">
+                    <div class="callout-title">@NormalizerText.ErrorTitle(error)</div>
+                    <div class="small">@NormalizerText.ErrorExplanation(error, _resultText ?? "")</div>
+                </div>
+            </div>
+        }
+        else if (_result.Collisions.Count > 0)
+        {
+            var stopped = _result.IsStopped;
+            var first = _result.Collisions[0];
+            <div class="callout @(stopped ? "callout-err" : "callout-warn")" id="jn-collision">
+                <Icon Name="@(stopped ? "alert-circle" : "alert")" />
+                <div class="grow">
+                    <div class="callout-title" id="jn-collision-title">@NormalizerText.CollisionTitle(_result.Collisions, stopped)</div>
+                    <div class="small" id="jn-collision-text">@NormalizerText.CollisionText(first, _options.Collisions)</div>
+                    <div class="row-wrap jn-callout-actions">
+                        <button class="btn btn-sm" id="jn-choose" aria-expanded="@Pressed(_choicesOpen)" @onclick="ToggleChoices"><Icon Name="edit" Class="icon-sm" />Choose…</button>
+                        @if (!stopped)
+                        {
+                            <button class="btn btn-sm btn-ghost" id="jn-show" @onclick="ShowCollisionAsync"><Icon Name="arrow-right" Class="icon-sm" />Show in output (line @first.OutputAt.Line)</button>
+                        }
+                    </div>
+                    @if (_choicesOpen)
+                    {
+                        <div class="jn-choices" id="jn-choices" role="radiogroup" aria-label="Collision rule">
+                            @foreach (var (rule, label, example) in _rules)
+                            {
+                                <label>
+                                    <input type="radio" name="jn-collision-rule" value="@rule" checked="@(_options.Collisions == rule)" @onchange="() => SetCollisionRuleAsync(rule)" />
+                                    <span><b>@label</b> <span class="muted">— @example</span></span>
+                                </label>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+
+        <div class="split jn-split">
+            <div class="pane jn-input">
+                <div class="editor">
+                    <div class="editor-head">
+                        <Icon Name="file" Class="icon-sm" />
+                        <span class="name" id="jn-file-name">@_fileName</span>
+                        <span class="subtle hide-narrow" id="jn-input-style">@(_mixedCase ? "input · mixed case" : "input")</span>
+                        @if (_result.Error is not null)
+                        {
+                            <span class="badge badge-err" id="jn-badge"><span class="dot"></span>1 error</span>
+                        }
+                    </div>
+                    <div class="jn-editor-body">
+                        <CodeEditor @ref="_editor" Value="@_text" ValueChanged="OnTextChangedAsync" Language="json" Markers="_inputMarkers"
+                                    DebounceMs="DebounceMs" CursorChanged="OnCursorChanged" Replaced="OnReplaced" AriaLabel="JSON input" Class="jn-code jn-input-code" />
+                        @if (IsEmpty && _loaded)
+                        {
+                            <div class="jn-empty-wrap">
+                                <div class="empty jn-empty">
+                                    <div class="empty-icon"><Icon Name="normalizer" /></div>
+                                    <h3>Type, paste or drop JSON to rename its keys</h3>
+                                    <p>Output updates as you type. Values are never changed — only property names, with a report of every rename and any collisions.</p>
+                                    <div class="row-wrap">
+                                        <button class="btn btn-primary" @onclick="PasteAsync"><Icon Name="clipboard" Class="icon-sm" />Paste <Keys Chord="_pasteKeys" /></button>
+                                        <button class="btn" @onclick="Js.OpenFileAsync"><Icon Name="file" Class="icon-sm" />Open file…</button>
+                                        <button class="btn" @onclick="ReadClipboardAsync"><Icon Name="clipboard" Class="icon-sm" />Read clipboard</button>
+                                        <button class="btn btn-ghost" @onclick="LoadSampleAsync"><Icon Name="sparkles" Class="icon-sm" />Load sample</button>
+                                    </div>
+                                    <div class="subtle jn-empty-hint"><Icon Name="upload" Class="icon-sm" /> Drop a .json file here — or click into the input editor and start typing.</div>
+                                </div>
+                            </div>
+                        }
+                        <div class="jn-drop-overlay"><Icon Name="upload" /> Drop to open</div>
+                    </div>
+                    <div class="editor-foot">
+                        <span id="jn-cursor">Ln @_cursor.Line, Col @_cursor.Column</span>
+                        <span>@(_bom ? "UTF-8 BOM" : "UTF-8")</span>
+                        <span>@(_crlf ? "CRLF" : "LF")</span>
+                        <span class="push">@NormalizerText.FormatSize(_inputBytes)</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="divider jn-divider" title="Drag to resize · double-click to reset"><span class="grip"></span></div>
+
+            <div class="pane jn-output @(IsStale ? "is-stale" : null)">
+                <div class="editor">
+                    <div class="editor-head">
+                        <Icon Name="file" Class="icon-sm" />
+                        <span class="name" id="jn-out-name">@OutputName</span>
+                        @if (IsStale)
+                        {
+                            <span class="badge badge-warn" id="jn-stale">Last valid output</span>
+                        }
+                        <span class="grow"></span>
+                        <button class="icon-btn" id="jn-copy" data-tip="Copy output · @JsonNormalizerTool.CopyOutputKeys.ToDisplayString(Platform)" aria-label="Copy output" disabled="@(!CanCopy)" @onclick="CopyOutputAsync"><Icon Name="copy" Class="icon-sm" /></button>
+                        <button class="icon-btn" id="jn-download" data-tip="Download · @JsonNormalizerTool.DownloadKeys.ToDisplayString(Platform)" aria-label="Download output" disabled="@(!CanCopy)" @onclick="DownloadAsync"><Icon Name="download" Class="icon-sm" /></button>
+                    </div>
+                    <div class="jn-editor-body">
+                        <CodeEditor @ref="_outputEditor" Value="@_output" ReadOnly Language="json" Markers="_outputMarkers" Highlights="_highlights" AriaLabel="JSON output" Class="jn-code jn-output-code" />
+                        @if (NoOutputMessage is { } message)
+                        {
+                            <div class="jn-out-empty" id="jn-no-output">
+                                <Icon Name="circle-slash" />
+                                <span>@message</span>
+                            </div>
+                        }
+                    </div>
+                    <div class="editor-foot">
+                        <span>Read-only output</span>
+                        <span class="hide-narrow" id="jn-legend">
+                            @if (_tooManyToHighlight)
+                            {
+                                <text>renames not highlighted (too many)</text>
+                            }
+                            else
+                            {
+                                <span class="jn-rn">dotted</span><text> = renamed</text>
+                            }
+                        </span>
+                        @if (_shown?.Output is not null && NoOutputMessage is null)
+                        {
+                            <span class="push" id="jn-out-size">@NormalizerText.FormatSize(_outputBytes)</span>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        @if (_result.Error is null && _result.Output is not null || _result.IsStopped)
+        {
+            <details class="panel jn-summary" id="jn-summary">
+                <summary>
+                    <Icon Name="chevron-right" Class="icon-sm jn-chev" />
+                    <b id="jn-renamed">@NormalizerText.Renamed(_result.Renames.Count)</b>
+                    <span class="muted small hide-narrow" id="jn-counts">· @NormalizerText.Already(_result.AlreadyInCase, _options.Case)@(_result.Collisions.Count > 0 ? " · " + NormalizerText.Collisions(_result.Collisions.Count) : "")</span>
+                    <span class="grow"></span>
+                    <button class="btn btn-sm btn-ghost" id="jn-copy-map" disabled="@(_result.Renames.Count == 0)" @onclick="CopyMapAsync" @onclick:preventDefault><Icon Name="copy" Class="icon-sm" /><span class="hide-narrow">Copy map</span></button>
+                </summary>
+                <div class="table-wrap jn-table-wrap">
+                    <table class="table">
+                        <thead><tr><th>Path</th><th>Before</th><th>After</th></tr></thead>
+                        <tbody>
+                            @* DEV NOTE: <Virtualize> renders only the rows in view plus a few (react-window's FixedSizeList);
+                               spacer rows stand in for the rest, so 100 000 renames stay one scrollable table. *@
+                            <Virtualize Items="_renameRows" Context="rename" ItemSize="29" SpacerElement="tr">
+                                <tr class="@(rename.IsCollision ? "is-collision" : null)">
+                                    <td>@rename.Path</td>
+                                    <td>@rename.Before</td>
+                                    <td>@NormalizerText.After(rename)</td>
+                                </tr>
+                            </Virtualize>
+                        </tbody>
+                    </table>
+                </div>
+            </details>
+        }
+    </div>
+
+    <div class="statusbar">
+        @if (_restored)
+        {
+            <span id="jn-restored"><Icon Name="history" Class="icon-sm" />Restored from last session</span>
+        }
+        @if (_tooLarge is not null)
+        {
+            <span class="err" id="jn-status"><Icon Name="alert-circle" Class="icon-sm" />@_tooLarge</span>
+        }
+        else
+        {
+            @if (_largeInput)
+            {
+                <span class="warn" id="jn-large"><Icon Name="alert" Class="icon-sm" />Large input — output updates when you stop typing for 1 s</span>
+            }
+            @if (_result.Error is { } statusError)
+            {
+                <span class="err" id="jn-status"><Icon Name="alert-circle" Class="icon-sm" />Invalid input at @statusError.At</span>
+            }
+            else if (_result.Output is not null || _result.IsStopped)
+            {
+                <span id="jn-status"><Icon Name="check-circle" Class="icon-sm ok" />@NormalizerText.Renamed(_result.Renames.Count)</span>
+                @if (_result.Collisions.Count > 0)
+                {
+                    <span class="@(_result.IsStopped ? "err" : "warn")" id="jn-status-collisions"><Icon Name="alert" Class="icon-sm" />@NormalizerText.Collisions(_result.Collisions.Count)</span>
+                }
+            }
+        }
+        @if (_tooLargeToSave)
+        {
+            <span class="warn">Input too large to restore next time</span>
+        }
+        @if (_optionsSaved)
+        {
+            <span class="push hide-narrow" id="jn-options-saved">Options saved · @NormalizerText.OptionsLabel(_options)</span>
+        }
+    </div>
+</div>
+
+@code {
+    private static readonly KeyChord _pasteKeys = new("Mod+V");
+
+    private static readonly (KeyCase Case, KeyChord Keys)[] _caseButtons =
+    [
+        (KeyCase.Pascal, JsonNormalizerTool.PascalKeys),
+        (KeyCase.Camel, JsonNormalizerTool.CamelKeys),
+        (KeyCase.Snake, JsonNormalizerTool.SnakeKeys),
+    ];
+
+    private static readonly IReadOnlyList<SelectOption<AcronymStyle>> _acronymOptions =
+    [
+        new(AcronymStyle.AsWords, "As words — userID → userId / user_id"),
+        new(AcronymStyle.Preserve, "Preserve — userID → userID / user_ID"),
+    ];
+
+    private static readonly (CollisionRule Rule, string Label, string Example)[] _rules =
+    [
+        (CollisionRule.KeepFirst, "Keep first, suffix the rest", "user_id, user_id_2"),
+        (CollisionRule.KeepSecond, "Keep second, suffix the first", "user_id_2, user_id"),
+        (CollisionRule.LeaveUnrenamed, "Leave both keys unrenamed", "user_id, userId (output is mixed case)"),
+        (CollisionRule.Fail, "Stop and show an error", "no output while collisions exist"),
+    ];
+
+    private static string? On(bool on) => on ? "is-on" : null;
+
+    private static string Pressed(bool on) => on ? "true" : "false";
+}

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Entitlements for the macOS app bundle, passed to vpk pack (signEntitlements option) by release.yml.
+     vpk always signs with the hardened runtime (codesign runtime option), even ad-hoc. Under the hardened runtime
+     an app may only do what its entitlements allow, so:
+     - the first five keys are Velopack's own defaults (vendor/Velopack.entitlements in vpk 1.2.161). .NET needs JIT
+       and writable+executable memory, and loads native libraries (Whisper.net, Photino) that an ad-hoc signature does
+       not tie to the app, hence disable-library-validation.
+     - audio-input is ours: without it macOS denies the microphone to a hardened app, even with
+       NSMicrophoneUsageDescription in Info.plist, and the Daily Tracker's voice capture would get no audio.
+     vpk requires the .entitlements extension. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <key>com.apple.security.automation.apple-events</key>
+  <true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <true/>
+  <key>com.apple.security.cs.allow-dyld-environment-variables</key>
+  <true/>
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
+  <key>com.apple.security.device.audio-input</key>
+  <true/>
+</dict>
+</plist>

@@ -1,0 +1,72 @@
+@namespace DevTools.UI.Tools.Tracker
+@* Settings → Ticket links: one URL template per key prefix ("PAY" → https://jira.example.com/browse/{key}).
+   "*" applies to every prefix without its own template. Saved when a field loses focus. *@
+@inject ISettingsStore Settings
+@inject ToastService Toasts
+@using DevTools.Core.Tracker
+
+<div class="panel">
+    <div class="list" id="ticket-templates">
+        @foreach (var (prefix, template) in _templates.OrderBy(t => t.Key, StringComparer.Ordinal))
+        {
+            <div class="list-row" data-prefix="@prefix">
+                <span class="chip mono">@(prefix == "*" ? "any" : prefix + "-…")</span>
+                <span class="grow mono small template-url">@template</span>
+                <button class="icon-btn" aria-label="Remove template for @prefix" @onclick="() => RemoveAsync(prefix)"><Icon Name="trash" Class="icon-sm" /></button>
+            </div>
+        }
+        <div class="list-row">
+            <input class="input mono ticket-prefix" placeholder="PAY" aria-label="Key prefix" @bind="_prefix" @bind:event="oninput" />
+            <input class="input mono grow" placeholder="https://jira.example.com/browse/{key}" aria-label="URL template" @bind="_template" @bind:event="oninput" />
+            <button class="btn btn-sm" disabled="@(!CanAdd)" @onclick="AddAsync"><Icon Name="plus" Class="icon-sm" />Add</button>
+        </div>
+    </div>
+</div>
+@if (_error is { } error)
+{
+    <div class="small text-err settings-note" role="alert">@error</div>
+}
+
+@code {
+    private Dictionary<string, string> _templates = [];
+    private string _prefix = "";
+    private string _template = "";
+    private string? _error;
+
+    private bool CanAdd => _prefix.Trim().Length > 0 && _template.Trim().Length > 0;
+
+    protected override async Task OnInitializedAsync() =>
+        _templates = await Settings.GetAsync(TrackerSettingKeys.TicketUrlTemplates, new Dictionary<string, string>());
+
+    private async Task AddAsync()
+    {
+        var prefix = _prefix.Trim().TrimEnd('-').ToUpperInvariant();
+        var template = _template.Trim();
+        // DEV NOTE: Uri.TryCreate is the .NET counterpart of Go's url.Parse / TS `new URL()` in a try/catch.
+        if (prefix != "*" && !TicketKeys.IsKey(prefix + "-1"))
+        {
+            _error = "A prefix is capital letters and digits, starting with a letter: PAY, OPS, A1.";
+            return;
+        }
+
+        if (!template.Contains("{key}", StringComparison.Ordinal) ||
+            !Uri.TryCreate(template.Replace("{key}", "X-1", StringComparison.Ordinal), UriKind.Absolute, out var uri) ||
+            uri.Scheme is not ("http" or "https"))
+        {
+            _error = "The template must be an http(s) URL containing {key}.";
+            return;
+        }
+
+        _error = null;
+        _templates[prefix] = template;
+        await Settings.SetAsync(TrackerSettingKeys.TicketUrlTemplates, _templates);
+        _prefix = _template = "";
+        Toasts.Show($"Links for {(prefix == "*" ? "all tickets" : prefix)} saved", "link");
+    }
+
+    private async Task RemoveAsync(string prefix)
+    {
+        _templates.Remove(prefix);
+        await Settings.SetAsync(TrackerSettingKeys.TicketUrlTemplates, _templates);
+    }
+}

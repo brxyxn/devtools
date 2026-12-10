@@ -1,0 +1,224 @@
+@* The Assistant (v1.10.0, was the "AI activity" rail): today's conversation, oldest at the top and newest at the
+   bottom, and the composer (CaptureBar) under it. Each capture shows the user's message, the streamed answer, one card
+   per action with Undo, confirm cards for deletions, and the error callout with Retry / Save as plain task / Switch
+   provider. At 860 px and below the panel is a drawer from the right (tracker.css), opened by the floating button,
+   Mod+J or /. *@
+@using System.Globalization
+@using DevTools.AI
+@using DevTools.Core.Tracker
+
+@* data-running (v1.11.0) tells tracker.js that Esc should stop the reply. *@
+@* data-waiting (v1.12.0): a follow-up question waits; Esc cancels it. *@
+<aside class="tr-rail @(Page.AssistantOpen ? "is-open" : null)" id="assistant" aria-label="Assistant" data-running="@Page.ReplyRunning" data-waiting="@Page.QuestionWaiting">
+    <div class="rail-head">
+        <Icon Name="sparkles" Class="icon-sm rail-icon" />Assistant<span class="subtle small">· Today</span>
+        <span class="grow"></span>
+        @if (HasConversation)
+        {
+            <span class="subtle small hide-narrow remembers" id="remembers-today" tabindex="0" data-tip="@RemembersTip">Remembers today</span>
+        }
+        <button class="icon-btn close-drawer" aria-label="Close Assistant" data-tip="Close" @onclick="Page.CloseAssistant"><Icon Name="x" /></button>
+    </div>
+    @* The body element stays the same across renders: tracker.js watches it to follow new messages. *@
+    <div class="rail-body" id="assistant-body">
+        @if (!Page.AiReady && !HasConversation)
+        {
+            <div class="empty rail-empty" id="assistant-no-key">
+                <div class="empty-icon"><Icon Name="key" /></div>
+                <h3>The Assistant needs an AI provider</h3>
+                <p>Without one, what you type below becomes a plain task. Voice still transcribes on this device.</p>
+                <button class="btn btn-primary btn-sm" @onclick='() => Page.OpenSettings("ai")'>Add a key</button>
+            </div>
+        }
+        else if (!HasConversation)
+        {
+            <div class="empty rail-empty" id="assistant-empty">
+                <div class="empty-icon"><Icon Name="sparkles" /></div>
+                <h3>Tell the Assistant what you’re doing</h3>
+                <p>Type or hold <Keys Chord="_talk" /> and talk. It turns that into tasks and tickets, and remembers today’s conversation so you can say “that one” later.</p>
+                <div class="rail-examples">
+                    <span class="chip">“move PLAT-298 to today and start it”</span>
+                    <span class="chip">“what’s still open from last week?”</span>
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="day-div">@Page.Today.ToString("ddd d MMM", CultureInfo.InvariantCulture)</div>
+            @foreach (var capture in Conversation)
+            {
+                <div class="capture-msg" data-capture="@capture.Id">
+                    <div class="msg-meta @(capture.Source != CaptureSource.Plan ? "is-user" : null)">
+                        <Icon Name="@SourceIcon(capture.Source)" Class="icon-sm" />@SourceLabel(capture) · @TrackerDays.ToLocal(capture.CreatedUtc, Page.Clock).ToString("HH:mm", CultureInfo.InvariantCulture)
+                    </div>
+                    @if (capture.Source != CaptureSource.Plan)
+                    {
+                        <div class="msg-user">@capture.Text</div>
+                    }
+
+                    @if (capture.State == CaptureState.Failed)
+                    {
+                        <div class="callout callout-err" role="alert">
+                            <Icon Name="alert-circle" />
+                            <div class="grow">
+                                <div class="callout-title">@capture.Provider didn’t respond</div>
+                                <div class="muted small">@ErrorLine(capture)</div>
+                                <div class="row-wrap callout-actions">
+                                    <button class="btn btn-sm btn-primary" data-act="retry" @onclick="() => Page.RetryAsync(capture)"><Icon Name="refresh" Class="icon-sm" />Retry</button>
+                                    @if (capture.Source != CaptureSource.Plan)
+                                    {
+                                        <button class="btn btn-sm" data-act="save-plain" @onclick="() => Page.SavePlainTaskAsync(capture)">Save as plain task</button>
+                                    }
+                                    <button class="btn btn-sm btn-ghost" @onclick='() => Page.OpenSettings("ai")'>@(capture.Error == CaptureError.Unauthorized ? "Open Settings" : "Switch provider")</button>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        @if (capture.State == CaptureState.Completed && capture.Actions.Count(a => a.State == ActionState.Applied) > 1 && capture.Source != CaptureSource.Plan)
+                        {
+                            <div class="ai-text">Done — @capture.Actions.Count(a => a.State == ActionState.Applied) changes:</div>
+                        }
+                        @* v1.12.0: each round of questions sits after the actions applied before it was asked. *@
+                        var rounds = FollowUps.Rounds(capture);
+                        var shown = 0;
+                        @for (var r = 0; r < rounds.Count; r++)
+                        {
+                            var round = rounds[r];
+                            var upTo = Math.Clamp(round.ActionsBefore, shown, capture.Actions.Count);
+                            @foreach (var action in capture.Actions.Skip(shown).Take(upTo - shown))
+                            {
+                                <ActionCard Capture="capture" Action="action" />
+                            }
+                            shown = upTo;
+                            @Round(capture, r, round)
+                        }
+                        @foreach (var action in capture.Actions.Skip(shown))
+                        {
+                            <ActionCard Capture="capture" Action="action" />
+                        }
+                        @if (!string.IsNullOrWhiteSpace(capture.ResponseText) || capture.State == CaptureState.Running)
+                        {
+                            <div class="ai-text">
+                                @capture.ResponseText
+                                @if (capture.State == CaptureState.Running)
+                                {
+                                    @if (string.IsNullOrEmpty(capture.ResponseText))
+                                    {
+                                        <span class="typing"><i></i><i></i><i></i></span>
+                                    }
+                                    else
+                                    {
+                                        <span class="caret"></span>
+                                    }
+                                }
+                            </div>
+                        }
+                        @if (capture.State == CaptureState.Stopped)
+                        {
+                            @StopNotice(capture)
+                        }
+                    }
+                </div>
+            }
+        }
+    </div>
+    @* The composer (moved here from the top of the page in v1.10.0). *@
+    <div class="composer-wrap">
+        <CaptureBar />
+    </div>
+</aside>
+
+@code {
+    [CascadingParameter] public TrackerPage Page { get; set; } = default!;
+
+    private static readonly KeyChord _talk = new("Alt+M");
+
+    private const string RemembersTip =
+        "The AI sees today's messages, so you can refer to them (“that ticket”, “the review”). Tomorrow starts a fresh conversation.";
+
+    // Plain tasks made without AI (no provider) are not part of the conversation shown here; their toast offers Undo.
+    private IEnumerable<CaptureMessage> Conversation => Page.CaptureList.Where(c => c.Provider is not null);
+
+    private bool HasConversation => Conversation.Any();
+
+    private static string SourceIcon(CaptureSource source) => source switch
+    {
+        CaptureSource.Voice => "mic",
+        CaptureSource.Plan => "sparkles",
+        _ => "edit",
+    };
+
+    private static string SourceLabel(CaptureMessage capture) => capture.Source switch
+    {
+        CaptureSource.Voice => "Voice",
+        CaptureSource.Plan => capture.State == CaptureState.Running ? "Plan my day · streaming" : "Plan my day",
+        _ => "Typed",
+    };
+
+    private static string Changes(int n) => n == 1 ? "1 change" : $"{n} changes";
+
+    // v1.11.0: under a stopped reply. Nothing applied → a small "Stopped" line. Something applied → the question
+    // (Roll back is the suggested choice), until the user answers; the answer is stored, so a reload shows it again.
+    private RenderFragment StopNotice(CaptureMessage capture)
+    {
+        var open = capture.Actions.Count(a => a is { State: ActionState.Applied, UndoneUtc: null });
+        var applied = capture.Actions.Count(a => a.State == ActionState.Applied);
+        return capture.StopResolution switch
+        {
+            StopResolution.RolledBack => @<div class="stop-card" data-stop="rolled-back" role="status">
+                <div class="t"><Icon Name="undo" Class="icon-sm" />Rolled back — nothing from this message is left</div>
+            </div>,
+            StopResolution.Kept => @<div class="stop-card" data-stop="kept" role="status">
+                <div class="t"><Icon Name="check" Class="icon-sm" />Kept @Changes(applied) · Undo is still on @(applied == 1 ? "its card" : "each card")</div>
+            </div>,
+            _ when open > 0 => @<div class="stop-card" data-stop="open">
+                <div class="t"><Icon Name="stop" Class="icon-sm" />You stopped this reply · @Changes(open) @(open == 1 ? "was" : "were") already made</div>
+                <div class="muted q">Roll it back so you can resend a corrected message from a clean state?</div>
+                <div class="row-wrap">
+                    <button class="btn btn-sm btn-primary" data-act="roll-back" @onclick="() => Page.RollBackStoppedAsync(capture)"><Icon Name="undo" Class="icon-sm" />Roll back @Changes(open)</button>
+                    <button class="btn btn-sm" data-act="keep" @onclick="() => Page.KeepStoppedAsync(capture)">Keep it</button>
+                </div>
+            </div>,
+            _ when FollowUps.Open(capture) is not null => @<div class="msg-meta stopped-meta" data-stop="none"><Icon Name="x" Class="icon-sm" />Questions cancelled</div>,
+            _ => @<div class="msg-meta stopped-meta" data-stop="none"><Icon Name="stop" Class="icon-sm" />Stopped</div>,
+        };
+    }
+
+    // v1.12.0: one round of follow-up questions. "I have N quick questions" (only for 2–3), then each answer as a
+    // small user bubble naming its question, then the open question's card while the capture waits.
+    private RenderFragment Round(CaptureMessage capture, int r, FollowUpRound round)
+    {
+        var count = round.Questions.Count;
+        var open = Page.WaitingQuestion is { } q && q.Capture.Id == capture.Id && q.Round == r ? q : null;
+        var answers = round.Answers ?? (open is not null ? Page.DraftAnswers(capture, r) : []);
+        return @<div class="ask-round" data-round="@r">
+            @if (count > 1)
+            {
+                <div class="ai-text ask-intro">I have <b>@count quick questions</b> before I change anything.</div>
+            }
+            @for (var i = 0; i < answers.Count && i < count; i++)
+            {
+                @* One line: .msg-user keeps white space (pre-wrap), so line breaks here would show. *@
+                <div class="msg-user is-answer" data-answer="@i"><span class="q-ref">@(count > 1 ? $"{i + 1} of {count} · " : "")@round.Questions[i].Question</span>@(answers[i].Skipped ? "Skipped" : FollowUps.Describe(round.Questions[i], answers[i]))</div>
+            }
+            @if (open is not null)
+            {
+                <QuestionCard @key="(capture.Id, r, open.Index)" Question="open.Current" Index="open.Index" Count="count" OnAnswer="Page.AnswerQuestionAsync" />
+            }
+        </div>;
+    }
+
+    private static string ErrorLine(CaptureMessage capture)
+    {
+        var retry = capture.RetryAfterSeconds is { } s ? $" · retry in {s} s" : "";
+        var hint = capture.Error switch
+        {
+            CaptureError.Unauthorized => " Check the key in Settings → AI providers.",
+            CaptureError.Network => " Check your connection.",
+            _ => "",
+        };
+        return $"{capture.ErrorText}{retry}. Your text is kept — nothing was changed.{hint}";
+    }
+}

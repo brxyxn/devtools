@@ -1,0 +1,180 @@
+@* The Assistant's composer (the v1.0.0 capture bar, moved to the bottom of the panel in v1.10.0): type, or hold to
+   talk. States from the mockups: text (with or without AI), recording, transcribing, edit transcript. Voice works
+   without an AI key — the transcript then becomes a plain task. *@
+@implements IAsyncDisposable
+@using System.Globalization
+@using DevTools.AI
+@using DevTools.AI.Voice
+@using DevTools.Core.Storage
+@using DevTools.Core.Tracker
+@inject TrackerInterop Js
+@inject TranscriptionQueue Transcription
+@inject IVoice Voice
+@inject ISettingsStore Settings
+@inject IToolStateStore State
+@inject ToastService Toasts
+
+@* v1.11.0: after a stop, the stopped message's text is back in the box. *@
+@if (Page.WaitingQuestion is { } open)
+{
+    @* v1.12.0: the box answers the question on the card. *@
+    <div class="composer-note" id="answer-note">
+        <Icon Name="info" Class="icon-sm" />
+        @if (open.Count > 1)
+        {
+            <span>Answering question <b>@(open.Index + 1)</b> of @open.Count ·</span>
+        }
+        else
+        {
+            <span>Answering the question ·</span>
+        }
+        <Keys Chord="_up" /><span>to the options</span>
+    </div>
+}
+else if (_putBack && Mode == CaptureMode.Text)
+{
+    <div class="composer-note" id="put-back-note"><Icon Name="edit" Class="icon-sm" />Your message is back — fix it and send again.</div>
+}
+
+@switch (Mode)
+{
+    case CaptureMode.Recording:
+        <div class="capture is-rec" data-mode="recording">
+            <div class="rec-panel">
+                <span class="rec-dot"></span>
+                <span class="rec-time" id="rec-time">0:00</span>
+                <div class="wave" id="wave"></div>
+            </div>
+            <div class="capture-foot">
+                <button class="mic-btn is-rec" id="mic-rec" @onclick="StopRecordingAsync"><Icon Name="stop" Class="icon-sm" />Release to stop</button>
+                <span class="hint" title="@_micLabel"><Keys Chord="_escape" /> cancel · @(_micLabel ?? "Starting microphone…")</span>
+                <span class="grow"></span>
+                @if (Voice.Readiness == VoiceReadiness.Downloading)
+                {
+                    <span class="subtle small">Downloading Whisper model…</span>
+                }
+                <span class="subtle small">max 2:00</span>
+            </div>
+        </div>
+        break;
+
+    case CaptureMode.Transcribing:
+        <div class="capture" data-mode="transcribing">
+            <div class="rec-panel">
+                <span class="typing"><i></i><i></i><i></i></span>
+                <span>@TranscribingText</span>
+                <span class="grow"></span>
+                <span class="subtle mono small">@ElapsedText</span>
+            </div>
+            <div class="capture-progress"><div class="progress"><span style="width:@(_progress)%"></span></div></div>
+        </div>
+        break;
+
+    case CaptureMode.Review:
+        <div class="capture" data-mode="review">
+            <div class="transcript-label">
+                <Icon Name="mic" Class="icon-sm" />Transcript — edit, then send<span class="grow"></span>
+                @if (_transcript?.Words.Any(w => w.LowConfidence) == true)
+                {
+                    <span class="subtle transcript-legend" title="Words underlined with dots were heard with low confidence">dotted = unsure</span>
+                }
+            </div>
+            @* Rendered once per transcript (@key); after that the browser owns the text, so typing is never undone by
+               a re-render. The text is read back with JS when sending. *@
+            <div class="transcript-view" id="transcript-view" contenteditable="true" spellcheck="true" @key="_transcriptVersion">@TranscriptMarkup</div>
+            <div class="capture-foot">
+                <button class="icon-btn" id="discard-transcript" aria-label="Discard" data-tip="Discard" @onclick="Discard"><Icon Name="trash" Class="icon-sm" /></button>
+                <button class="icon-btn" id="re-record" aria-label="Re-record" data-tip="Re-record" @onclick="StartRecordingAsync"><Icon Name="mic" Class="icon-sm" /></button>
+                <span class="hint" title="@TranscriptLanguage">@TranscriptInfo</span>
+                <span class="grow"></span>
+                @if (Page.ReplyRunning)
+                {
+                    @StopButton
+                }
+                else
+                {
+                    <button class="btn btn-primary send-btn" id="send-transcript" data-tip="@SendTip(_send)" @onclick="SendAsync">
+                        <Icon Name="@(Page.AiReady ? "send" : "plus")" Class="icon-sm" />@(Page.AiReady ? "Send" : "Add task") <Keys Chord="_send" />
+                    </button>
+                }
+            </div>
+        </div>
+        break;
+
+    default:
+        <div class="capture" data-mode="text">
+            <textarea id="capture-input" rows="@Rows" maxlength="@CaptureService.MaxTextLength" aria-label="Message the Assistant"
+                      placeholder="@Placeholder"
+                      value="@_text" @oninput="OnInput" @onkeydown="OnComposerKeyDownAsync"></textarea>
+            <div class="capture-foot">
+                <button class="mic-btn" id="mic" aria-label="Hold to talk" data-tip="@TalkTip" @onpointerdown="OnMicDown" @onpointerdown:preventDefault>
+                    <Icon Name="mic" Class="icon-sm" />
+                </button>
+                <span class="hint">
+                    @if (Page.ReplyRunning)
+                    {
+                        <span class="typing"><i></i><i></i><i></i></span><span id="working-hint">@(Page.RunningProvider ?? "The Assistant") is working…</span>
+                    }
+                    else if (Page.QuestionWaiting)
+                    {
+                        @* v1.12.0: the hint is also a button, for mouse users. *@
+                        <button class="hint-btn" id="cancel-questions" data-tip="Cancel the questions — nothing more is changed" @onclick="Page.CancelQuestionsAsync"><Keys Chord="_escape" /><span>cancel</span></button>
+                    }
+                    else if (Voice.Readiness == VoiceReadiness.Preparing)
+                    {
+                        <span>Preparing voice…</span>
+                    }
+                    else
+                    {
+                        <Keys Chord="_newLine" /><span>new line</span>
+                    }
+                </span>
+                <span class="grow"></span>
+                @if (_text.Length > CaptureService.MaxTextLength - 200)
+                {
+                    <span class="subtle small">@_text.Length / @CaptureService.MaxTextLength.ToString("N0", CultureInfo.InvariantCulture)</span>
+                }
+                @if (Page.ReplyRunning)
+                {
+                    @* v1.11.0: Send turns into Stop while a reply runs; the box stays editable for the next message. *@
+                    @StopButton
+                }
+                else if (Page.AiReady)
+                {
+                    <button class="btn btn-primary send-btn" id="send-capture" data-tip="@SendTip(_send)" disabled="@(_sending || _text.Trim().Length == 0)" @onclick="SendAsync">
+                        <Icon Name="send" Class="icon-sm" />Send <Keys Chord="_send" />
+                    </button>
+                }
+                else
+                {
+                    <button class="btn btn-primary send-btn" id="send-capture" data-tip="@SendTip(_enter)" disabled="@(_sending || _text.Trim().Length == 0)" @onclick="SendAsync">
+                        <Icon Name="plus" Class="icon-sm" />Add task <Keys Chord="_enter" />
+                    </button>
+                }
+            </div>
+        </div>
+        break;
+}
+
+@if (_voiceError is not null)
+{
+    <div class="callout callout-err capture-callout" role="alert">
+        <Icon Name="alert-circle" />
+        <div class="grow small">@_voiceError</div>
+        <button class="btn btn-sm btn-ghost" @onclick="() => _voiceError = null">Dismiss</button>
+    </div>
+}
+
+@code {
+    // Shared by the text and transcript modes. DEV NOTE: a RenderFragment field written in Razor syntax is a reusable
+    // piece of markup — a small function component in React, without its own lifecycle.
+    private static readonly KeyChord _up = new("ArrowUp");
+
+    private string Placeholder => Page.QuestionWaiting
+        ? "Type your own answer…"
+        : Page.AiReady ? "Log what you did, plan, or ask…" : "Type a task — AI is off";
+
+    private RenderFragment StopButton => @<button class="btn stop-btn" id="stop-capture" data-tip="@($"Stop the reply ({_escape.ToDisplayString(Page.Platform)})")" @onclick="Page.StopReplyAsync">
+        <Icon Name="stop" Class="icon-sm" />Stop <Keys Chord="_escape" />
+    </button>;
+}

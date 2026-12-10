@@ -1,0 +1,45 @@
+@* The update banner under the top bar (mockup: "DevTools X.Y.Z is ready" · What's new · Later · Restart to update).
+   Desktop shows it once a release is downloaded; web and Docker once a newer release exists, without Restart. *@
+@implements IDisposable
+@inject IUpdateService Updates
+@inject AppInfo App
+@inject ToastService Toasts
+
+@if (Updates.State is { ShowBanner: true, NewVersion: { } version } state)
+{
+    <div class="banner" role="status">
+        <Icon Name="download" />
+        <span class="grow">
+            @if (state.Status == UpdateStatus.Ready)
+            {
+                <b>DevTools @version is ready.</b> <span class="muted">Downloaded in the background.</span>
+            }
+            else
+            {
+                <b>DevTools @version is available.</b>
+                <span class="muted">@(App.Channel == AppChannel.Docker ? $"Pull {ReleaseFeed.Image}:latest to update." : "Pull the new source to update.")</span>
+            }
+        </span>
+        <WhatsNewLink Class="hide-narrow" />
+        <button class="btn btn-sm btn-ghost" @onclick="Later">Later</button>
+        @if (state.Status == UpdateStatus.Ready && Updates.CanRestartToUpdate)
+        {
+            <button class="btn btn-sm btn-primary" @onclick="Updates.RestartToUpdate"><Icon Name="refresh" Class="icon-sm" />Restart to update</button>
+        }
+    </div>
+}
+
+@code {
+    protected override void OnInitialized() => Updates.Changed += OnUpdatesChanged;
+
+    // The updater is a singleton and raises Changed from a background thread; re-render on this tab's queue.
+    private void OnUpdatesChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void Later()
+    {
+        Updates.DismissBanner();
+        Toasts.Show(Updates.CanRestartToUpdate ? "It installs the next time DevTools starts" : "We’ll remind you at next launch", "clock");
+    }
+
+    public void Dispose() => Updates.Changed -= OnUpdatesChanged;
+}

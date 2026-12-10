@@ -1,0 +1,18 @@
+<Project>
+  <!-- DEV NOTE: MSBuild stops at the first Directory.Build.props it finds walking up, so this one
+       imports the root file explicitly and then adds what every test project needs. -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <PropertyGroup>
+    <IsTestProject>true</IsTestProject>
+    <!-- xUnit v3 test projects are executables (they can run on their own); `dotnet test` drives them
+         through Microsoft.Testing.Platform, enabled for the whole repo in global.json ("test.runner").
+         Go comparison: like `go test -c` building a test binary, which `go test` then runs. -->
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

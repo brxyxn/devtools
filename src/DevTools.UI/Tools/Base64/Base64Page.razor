@@ -1,0 +1,387 @@
+@* Base64 (v1.4.0). Layout from the Base64 frames in the Penpot design: one toolbar (direction, kind, base64url, paste, open,
+   Convert), input | output split, status bar. State and actions live in Base64Page.razor.cs. *@
+@page "/tools/base64"
+@using DevTools.Core.Base64
+
+<ShellPage Tool="_tool" Actions="_actions" HasEditor />
+
+<HeadContent>
+    <link rel="stylesheet" href="@Assets["_content/devtools-ui/css/base64.css"]" />
+</HeadContent>
+
+<SectionContent SectionName="page-actions">
+    <button class="btn btn-sm btn-ghost hide-narrow" id="b64-clear" data-tip="Clear input (Undo available)" @onclick="ClearAsync"><Icon Name="trash" Class="icon-sm" />Clear</button>
+</SectionContent>
+
+<div class="b64-page @(IsEmpty ? "is-empty" : null)">
+    <div class="toolbar">
+        <div class="seg" id="b64-mode" role="group" aria-label="Direction" data-tip="Switch: @Base64Tool.SwitchModeKeys.ToDisplayString(Platform)">
+            <button class="@On(_mode == Base64Mode.Encode)" aria-pressed="@Pressed(_mode == Base64Mode.Encode)" @onclick="() => SetModeAsync(Base64Mode.Encode)">Encode</button>
+            <button class="@On(_mode == Base64Mode.Decode)" aria-pressed="@Pressed(_mode == Base64Mode.Decode)" @onclick="() => SetModeAsync(Base64Mode.Decode)">Decode</button>
+        </div>
+        <div class="seg" id="b64-kind" role="group" aria-label="@(_mode == Base64Mode.Encode ? "Input kind" : "Show output as")">
+            <button class="@On(_kind == Base64Kind.Text)" aria-pressed="@Pressed(_kind == Base64Kind.Text)" @onclick="() => SetKindAsync(Base64Kind.Text)"><Icon Name="type" Class="icon-sm" /> Text</button>
+            <button class="@On(_kind == Base64Kind.File)" aria-pressed="@Pressed(_kind == Base64Kind.File)" @onclick="() => SetKindAsync(Base64Kind.File)"><Icon Name="file" Class="icon-sm" /> File</button>
+            <button class="@On(_kind == Base64Kind.Image)" aria-pressed="@Pressed(_kind == Base64Kind.Image)" @onclick="() => SetKindAsync(Base64Kind.Image)"><Icon Name="image" Class="icon-sm" /> Image</button>
+        </div>
+        <label class="switch" data-tip="URL-safe alphabet: - and _ instead of + and /, padding optional">
+            <input type="checkbox" id="b64-url" checked="@_base64Url" @onchange="ToggleUrlAsync" /> base64url
+        </label>
+        <span class="toolbar-sep hide-narrow"></span>
+        <button class="btn btn-sm" id="b64-paste" data-tip="Paste from clipboard (@Base64Tool.PasteKeys.ToDisplayString(Platform))" @onclick="PasteAsync"><Icon Name="clipboard" Class="icon-sm" />Paste</button>
+        <button class="btn btn-sm" id="b64-open" data-tip="Open file (@Base64Tool.OpenFileKeys.ToDisplayString(Platform))" @onclick="Js.OpenFileAsync"><Icon Name="upload" Class="icon-sm" />Open file</button>
+        <span class="spacer"></span>
+        <span class="b64-drop-hint hide-narrow"><Icon Name="download" Class="icon-sm" />Drop any file here</span>
+        <button class="btn btn-sm btn-primary" id="b64-run" @onclick="ConvertNowAsync"><Icon Name="play" Class="icon-sm" />Convert <span class="hide-narrow"><Keys Chord="Base64Tool.RunKeys" /></span></button>
+    </div>
+
+    <div class="b64-rel">
+        <div class="split b64-split">
+            @* ===== input ===== *@
+            <section class="pane b64-input" aria-label="Input">
+                @if (IsEmpty && _loaded)
+                {
+                    <div class="b64-empty-top">
+                        <div class="empty-icon"><Icon Name="base64" /></div>
+                        <h3>Type, paste or drop something to encode or decode</h3>
+                        <p>Paste Base64 (standard or base64url, with or without a <span class="mono">data:</span> prefix) to decode it, or drop any file — PDF, image, zip, anything — to encode it.</p>
+                    </div>
+                }
+
+                <div class="b64-pane-h" id="b64-input-head">
+                    <span class="title" id="b64-input-title">@InputTitle</span>
+                    @if (_mode == Base64Mode.Decode)
+                    {
+                        @if (Decoded is { } ok)
+                        {
+                            @if (ok.Decode.DataUriMimeType is { } mime)
+                            {
+                                <span class="badge badge-info" id="b64-badge"><Icon Name="info" Class="icon-sm" />data URI detected: @mime</span>
+                                <span class="subtle b64-xs">prefix stripped before decoding</span>
+                            }
+                            else
+                            {
+                                <span class="badge badge-ok" id="b64-badge"><Icon Name="check" Class="icon-sm" />Valid Base64</span>
+                            }
+
+                            <span class="chip hide-narrow" id="b64-chip">@Base64Text.SignatureChip(ok.Decode.Bytes, ok.Sniff)</span>
+                            @if (ok.Decode.IgnoredCount > 0)
+                            {
+                                <span class="badge badge-warn" id="b64-ignored">@ByteSize.Thousands(ok.Decode.IgnoredCount) @(ok.Decode.IgnoredCount == 1 ? "character" : "characters") ignored</span>
+                            }
+                        }
+                        else if (_result is ConvertResult.Failed failed)
+                        {
+                            <span class="badge badge-err" id="b64-badge"><Icon Name="alert-circle" Class="icon-sm" />@Base64Text.ErrorBadge(failed.Error)</span>
+                        }
+                    }
+                    else if (!ShowsFile && !IsEmpty)
+                    {
+                        <Select Value="_encoding" ValueChanged="(TextEncodingKind e) => SetEncodingAsync(e)" Options="_encodings" Id="b64-encoding" AriaLabel="Text encoding" Class="b64-encoding" />
+                    }
+                </div>
+
+                @if (ShowsFile)
+                {
+                    <div class="b64-file" id="b64-file">
+                        @if (_file is { } file)
+                        {
+                            @if (file.Url is not null)
+                            {
+                                <div class="b64-checker"><img src="@file.Url" alt="" /></div>
+                            }
+                            else
+                            {
+                                <div class="empty-icon"><Icon Name="@(_kind == Base64Kind.Image ? "image" : "file")" /></div>
+                            }
+
+                            <div class="b64-file-name mono" id="b64-file-name-in">@file.Name</div>
+                            <div class="muted small">@(file.MimeType.Length == 0 ? "unknown type" : file.MimeType) · @ByteSize.Format(file.Bytes.Length) (@ByteSize.Thousands(file.Bytes.Length) bytes)</div>
+                            <div class="subtle b64-xs">@_provenance · its bytes are encoded as they are · stays on this machine</div>
+                        }
+                        else
+                        {
+                            <div class="empty-icon"><Icon Name="upload" /></div>
+                            <div class="b64-file-name">No file yet</div>
+                            <div class="muted small">Open or drop any file (up to 50 MB) to encode its bytes, or pick Text to encode what is typed.</div>
+                            <button class="btn btn-sm" @onclick="Js.OpenFileAsync"><Icon Name="upload" Class="icon-sm" />Open file <Keys Chord="Base64Tool.OpenFileKeys" /></button>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div class="editor b64-editor">
+                        <div class="editor-head">
+                            <Icon Name="@(_sourceName is null ? "type" : "file")" Class="icon-sm" />
+                            <span class="name" id="b64-source">@(_sourceName ?? PastedName)</span>
+                            @if (_provenance is not null)
+                            {
+                                <span class="subtle hide-narrow">· @_provenance</span>
+                            }
+                        </div>
+                        <div class="b64-editor-body">
+                            <CodeEditor @ref="_editor" Value="@EditorValue" ValueChanged="OnTextChangedAsync" Language="plaintext" WordWrap ReadOnly="@(_fold is not null)"
+                                        Markers="_markers" Highlights="_highlights" DebounceMs="DebounceMs" CursorChanged="OnCursorChanged" Replaced="OnReplaced"
+                                        AriaLabel="Input" Class="b64-code b64-input-code" />
+                            @if (IsEmpty)
+                            {
+                                <span class="b64-placeholder" aria-hidden="true">Start typing text or Base64 here…</span>
+                            }
+                        </div>
+                        @if (_fold is { } fold)
+                        {
+                            <button class="b64-fold" id="b64-show-all" @onclick="ShowAll">… @ByteSize.Thousands(fold.HiddenLines) more @(fold.HiddenLines == 1 ? "line" : "lines") folded for speed — <span>show all</span></button>
+                        }
+                        <div class="editor-foot">
+                            @if (_result is ConvertResult.Failed failedFoot)
+                            {
+                                <span class="b64-err" id="b64-foot-error">1 error</span>
+                                @if (failedFoot.Error is DecodeResult.InvalidChar at)
+                                {
+                                    <span>Ln @at.Line, Col @at.Column</span>
+                                }
+                            }
+                            else
+                            {
+                                <span id="b64-cursor">Ln @_cursor.Line, Col @_cursor.Column</span>
+                            }
+                            <span id="b64-chars">@Base64Text.Chars(_text.Length)</span>
+                            @if (_mode == Base64Mode.Encode)
+                            {
+                                <span>@_encodings.First(e => e.Value == _encoding).Label</span>
+                                <span class="push hide-narrow">Auto-convert 250 ms after typing</span>
+                            }
+                            else if (Decoded is { } foot)
+                            {
+                                <span class="push" id="b64-alphabet-in">@Base64Text.AlphabetFoot(foot.Decode)</span>
+                            }
+                        </div>
+                    </div>
+                }
+
+                @if (IsEmpty && _loaded)
+                {
+                    <div class="b64-empty-bottom">
+                        <div class="row-wrap">
+                            <button class="btn btn-primary" @onclick="Js.OpenFileAsync"><Icon Name="upload" Class="icon-sm" />Open file <Keys Chord="Base64Tool.OpenFileKeys" /></button>
+                            <button class="btn" @onclick="PasteAsync"><Icon Name="clipboard" Class="icon-sm" />Paste from clipboard</button>
+                            <button class="btn btn-ghost" id="b64-sample" @onclick="LoadSampleAsync"><Icon Name="sparkles" Class="icon-sm" />Try a sample</button>
+                        </div>
+                        <span class="subtle b64-xs">or drag a file anywhere onto this page</span>
+                    </div>
+                }
+            </section>
+
+            <div class="divider b64-divider" title="Drag to resize · double-click to reset"><span class="grip"></span></div>
+
+            @* ===== output ===== *@
+            <section class="pane b64-output" aria-label="Output">
+                @switch (_result)
+                {
+                    case ConvertResult.Encoded encoded:
+                        <div class="b64-pane-h">
+                            <span class="title" id="b64-out-title">@Base64Text.EncodeTitle(_resultFor!.Base64Url)</span>
+                            <span class="badge badge-accent" id="b64-alphabet">@Base64Text.AlphabetBadge(_resultFor.Base64Url)</span>
+                            <span class="grow"></span>
+                            <label class="check"><input type="checkbox" id="b64-wrap" checked="@_wrap76" @onchange="ToggleWrapAsync" /> Wrap at 76</label>
+                        </div>
+                        <div class="editor b64-editor">
+                            <div class="editor-head">
+                                <span class="name">Encoded</span>
+                                <span class="grow"></span>
+                                <button class="btn btn-sm btn-ghost" id="b64-datauri" data-tip="Copy as data: URI" @onclick="CopyDataUriAsync"><Icon Name="link" Class="icon-sm" /><span class="hide-narrow">As data URI</span></button>
+                                <button class="btn btn-sm" id="b64-copy" data-tip="Copy output (@Base64Tool.CopyOutputKeys.ToDisplayString(Platform))" @onclick="CopyOutputAsync"><Icon Name="copy" Class="icon-sm" />Copy</button>
+                            </div>
+                            <div class="b64-editor-body">
+                                <CodeEditor Value="@_outputText" ReadOnly WordWrap Language="plaintext" AriaLabel="Encoded output" Class="b64-code b64-output-code" />
+                            </div>
+                            @if (_outputCut)
+                            {
+                                <div class="b64-note" id="b64-out-cut">Showing first 512 KB of @ByteSize.Format(encoded.Output.Length) — Copy and Use output as input take all of it</div>
+                            }
+                            <div class="editor-foot">
+                                <span id="b64-out-lines">@Base64Text.Lines(encoded.Lines)</span>
+                                <span class="push @(encoded.RoundTrip ? null : "b64-err")" id="b64-roundtrip">Round-trip check @(encoded.RoundTrip ? "✓" : "✕")</span>
+                            </div>
+                        </div>
+                        <div class="b64-sizes" id="b64-sizes">
+                            <span>Input <b>@ByteSize.Format(encoded.Source.Length)</b></span>
+                            <span>Output <b>@ByteSize.Format(encoded.Output.Length)</b></span>
+                            <span>Ratio <b>@ByteSize.Ratio(encoded.Source.Length, encoded.Output.Length)</b></span>
+                        </div>
+                        break;
+
+                    case ConvertResult.Failed failed:
+                        <div class="b64-pane-h"><span class="title">Output</span></div>
+                        <div class="callout callout-err" id="b64-callout">
+                            <Icon Name="alert-circle" />
+                            <div class="grow">
+                                <div class="callout-title">@Base64Text.ErrorTitle(failed.Error)</div>
+                                <div class="muted" id="b64-callout-body">@Base64Text.ErrorBody(_resultFor!.Text, failed.Error)</div>
+                                @if (failed.Error is DecodeResult.InvalidChar)
+                                {
+                                    <div class="row-wrap b64-callout-actions">
+                                        <button class="btn btn-sm" id="b64-jump" @onclick="JumpToErrorAsync">Jump to error</button>
+                                        <button class="btn btn-sm btn-ghost" id="b64-ignore" @onclick="IgnoreInvalidAsync">Ignore invalid characters</button>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                        <div class="callout callout-info" id="b64-tip">
+                            <Icon Name="info" />
+                            <div class="grow muted">Tip: <span class="mono">-</span> and <span class="mono">_</span> are accepted automatically (base64url), and missing <span class="mono">=</span> padding is fine.</div>
+                        </div>
+                        break;
+
+                    case ConvertResult.Decoded decoded:
+                        var asText = _kind == Base64Kind.Text;
+                        var readable = IsReadableText(decoded);
+                        var view = asText ? (readable ? OutputView.Text : OutputView.Hex) : _view;
+                        <div class="b64-pane-h">
+                            <span class="title" id="b64-out-title">Output · @(asText ? "Text" : _view.ToString())</span>
+                            <span class="badge badge-accent" id="b64-type"><Icon Name="@(decoded.Sniff.IsImage ? "image" : decoded.Sniff.IsText ? "type" : "file")" Class="icon-sm" />@Base64Text.TypeBadge(decoded.Sniff)</span>
+                            <span class="grow"></span>
+                            @if (!asText)
+                            {
+                                <div class="seg" id="b64-view" role="group" aria-label="Output view">
+                                    <button class="@On(_view == OutputView.Preview)" aria-pressed="@Pressed(_view == OutputView.Preview)" @onclick="() => SetView(OutputView.Preview)">Preview</button>
+                                    <button class="@On(_view == OutputView.Hex)" aria-pressed="@Pressed(_view == OutputView.Hex)" @onclick="() => SetView(OutputView.Hex)">Hex</button>
+                                    <button class="@On(_view == OutputView.Text)" aria-pressed="@Pressed(_view == OutputView.Text)" @onclick="() => SetView(OutputView.Text)">Text</button>
+                                </div>
+                            }
+                        </div>
+                        <div class="b64-preview">
+                            @if (asText && !readable)
+                            {
+                                <div class="b64-note" id="b64-not-text">Not valid UTF-8 — showing hex</div>
+                            }
+
+                            @switch (view)
+                            {
+                                case OutputView.Text when asText:
+                                    <div class="b64-editor-body">
+                                        <CodeEditor Value="@DecodedText" ReadOnly WordWrap Language="plaintext" AriaLabel="Decoded text" Class="b64-code b64-output-code" />
+                                    </div>
+                                    break;
+
+                                case OutputView.Text:
+                                    <pre class="b64-dump b64-wrap" id="b64-text" tabindex="0">@DecodedText</pre>
+                                    break;
+
+                                case OutputView.Hex:
+                                    <pre class="b64-dump" id="b64-hex" tabindex="0">@HexText</pre>
+                                    break;
+
+                                default:
+                                    <div class="b64-preview-body" id="b64-preview">
+                                        @if (CanPreview(decoded))
+                                        {
+                                            @if (PreviewUrl(decoded) is not { } url)
+                                            {
+                                                <span class="muted">Preparing preview…</span>
+                                            }
+                                            else if (decoded.Sniff.IsPdf)
+                                            {
+                                                <iframe class="b64-pdf" id="b64-pdf" src="@url" title="PDF preview"></iframe>
+                                            }
+                                            else
+                                            {
+                                                <div class="b64-checker"><img id="b64-image" src="@url" alt="Decoded image preview" /></div>
+                                            }
+                                        }
+                                        else
+                                        {
+                                            <div class="b64-nopreview" id="b64-nopreview">
+                                                <Icon Name="file" />
+                                                <span>No preview for @decoded.Sniff.MimeType. Look at the bytes with Hex or Text, or download the file.</span>
+                                            </div>
+                                        }
+                                    </div>
+                                    break;
+                            }
+
+                            @if (view == OutputView.Hex && decoded.Decode.Bytes.Length > HexDump.MaxBytes)
+                            {
+                                <div class="b64-note" id="b64-hex-cut">Showing first 64 KB of @ByteSize.Format(decoded.Decode.Bytes.Length)</div>
+                            }
+                            else if (view == OutputView.Text && _decodedTextCut)
+                            {
+                                <div class="b64-note" id="b64-text-cut">Showing first 512 KB of @ByteSize.Format(decoded.Decode.Bytes.Length)</div>
+                            }
+
+                            <div class="b64-preview-foot">
+                                <label class="input-group b64-fname" data-tip="File name — the extension is detected from the content">
+                                    <Icon Name="@(decoded.Sniff.IsImage ? "image" : "file")" Class="icon-sm" />
+                                    <input id="b64-file-name" value="@_fileName" @oninput="OnFileNameInput" aria-label="Download file name" spellcheck="false" />
+                                    <span class="ext" id="b64-ext">@decoded.Sniff.Extension</span>
+                                </label>
+                                <span class="subtle hide-narrow b64-xs" id="b64-ext-reason">extension detected from @decoded.Sniff.Reason</span>
+                                <span class="grow"></span>
+                                <button class="btn btn-sm" id="b64-copy" data-tip="Copy output (@Base64Tool.CopyOutputKeys.ToDisplayString(Platform))" @onclick="CopyOutputAsync"><Icon Name="copy" Class="icon-sm" />@(decoded.Sniff.IsImage && view == OutputView.Preview ? "Copy image" : "Copy")</button>
+                                <button class="btn btn-sm btn-primary" id="b64-download" @onclick="DownloadAsync"><Icon Name="download" Class="icon-sm" />Download <span class="hide-narrow"><Keys Chord="Base64Tool.DownloadKeys" /></span></button>
+                            </div>
+                        </div>
+                        <div class="b64-sizes" id="b64-sizes">
+                            <span>Input <b>@ByteSize.Format(decoded.InputBytes)</b></span>
+                            <span>Output <b>@ByteSize.Format(decoded.Decode.Bytes.Length)</b> (@ByteSize.Thousands(decoded.Decode.Bytes.Length) bytes)</span>
+                            @if (decoded.Sniff.Image is { } image)
+                            {
+                                <span id="b64-alpha">Transparency <b>@(image.HasAlpha ? "yes" : "no")</b></span>
+                            }
+                            else
+                            {
+                                <span>Ratio <b>@ByteSize.Ratio(decoded.InputBytes, decoded.Decode.Bytes.Length)</b></span>
+                            }
+                        </div>
+                        break;
+
+                    default:
+                        <div class="b64-pane-h"><span class="title">Output</span></div>
+                        <div class="b64-nothing" id="b64-nothing">
+                            <Icon Name="circle-slash" />
+                            <span>@(_tooLarge ?? (_mode == Base64Mode.Encode ? "Nothing to encode yet." : "Nothing to decode yet."))</span>
+                        </div>
+                        break;
+                }
+            </section>
+        </div>
+
+        <div class="b64-dropzone" aria-live="polite">
+            <div>
+                <div class="big"><Icon Name="upload" Class="icon-lg" /></div>
+                <div class="b64-drop-title">Drop to encode the file</div>
+                <div class="muted">Any file type · up to 50 MB · stays on this machine</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="statusbar">
+        @if (_restoredNote is not null)
+        {
+            <span id="b64-restored"><Icon Name="history" Class="icon-sm" />@_restoredNote</span>
+        }
+        @if (_tooLarge is not null)
+        {
+            <span class="err" id="b64-status"><Icon Name="alert-circle" Class="icon-sm" />@_tooLarge</span>
+        }
+        else if (_result is ConvertResult.Failed)
+        {
+            <span class="err" id="b64-status">✕ 1 error</span>
+        }
+        else if (_result is ConvertResult.Encoded or ConvertResult.Decoded)
+        {
+            <span class="ok" id="b64-status">✓ @Base64Text.Done(_resultFor!.Mode, _result.Elapsed)</span>
+        }
+        <span class="push hide-narrow">Runs locally · nothing is uploaded</span>
+    </div>
+</div>
+
+@code {
+    private string InputTitle => _mode == Base64Mode.Decode ? "Input · Base64"
+        : ShowsFile ? (_kind == Base64Kind.Image ? "Input · Image" : "Input · File")
+        : "Input · Text";
+
+    private static string? On(bool on) => on ? "is-on" : null;
+
+    private static string Pressed(bool on) => on ? "true" : "false";
+}

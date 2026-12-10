@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- End-to-end tests: the real app on a real port (WebApplicationFactory + Kestrel), driven by a real browser
+       (Playwright). Browsers are installed once with:
+         pwsh tests/DevTools.E2E/bin/Debug/net10.0/playwright.ps1 install chromium
+       or use an installed browser instead: set DEVTOOLS_E2E_CHANNEL=msedge (or chrome). -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.Playwright" />
+    <ProjectReference Include="..\..\src\DevTools.Web\DevTools.Web.csproj" />
+    <Compile Include="..\Shared\ScriptedChatClient.cs" LinkBase="Shared" />
+  </ItemGroup>
+</Project>

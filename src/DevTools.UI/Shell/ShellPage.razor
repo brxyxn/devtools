@@ -1,0 +1,56 @@
+@* Put one <ShellPage> at the top of every routed page. It tells the shell the page's title, description,
+   palette actions and extra shortcut help, and sets the browser tab title. Renders nothing itself.
+
+       <ShellPage Tool="_module" Actions="_actions" HasEditor />          a tool page (title etc. from IToolModule)
+       <ShellPage Title="Home" Description="Every tool, one keystroke away" />
+
+   Top-bar buttons for a page go in <SectionContent SectionName="page-actions">…</SectionContent>.
+
+   DEV NOTE: this is the "child tells the layout about itself" pattern. Next.js does it with `export const
+   metadata`; here the page renders a component that writes into a shared, scoped ShellState. *@
+@implements IDisposable
+@inject ShellState Shell
+
+<PageTitle>@(_info.Title == "Home" ? "DevTools" : $"{_info.Title} · DevTools")</PageTitle>
+
+@code {
+    /// <summary>The tool this page belongs to; supplies title, description, actions' metadata and shortcut groups.</summary>
+    [Parameter] public IToolModule? Tool { get; set; }
+
+    [Parameter] public string? Title { get; set; }
+
+    [Parameter] public string? Description { get; set; }
+
+    /// <summary>Handlers for the page's actions. For a tool, pair each of <c>Tool.Actions</c> with the code that runs it.</summary>
+    [Parameter] public IReadOnlyList<PageAction>? Actions { get; set; }
+
+    [Parameter] public IReadOnlyList<ShortcutGroup>? Shortcuts { get; set; }
+
+    [Parameter] public bool HasEditor { get; set; }
+
+    private PageInfo _info = PageInfo.Empty;
+
+    // DEV NOTE: OnParametersSet runs after the parent passes (new) parameters — React's render with new props.
+    protected override void OnParametersSet()
+    {
+        var info = new PageInfo(
+            Title ?? Tool?.Title ?? "DevTools",
+            Description ?? Tool?.Description,
+            Actions ?? [],
+            Shortcuts ?? Tool?.Shortcuts ?? [],
+            HasEditor);
+
+        // SetPage makes the shell re-render; skipping unchanged info avoids a render → parameters → SetPage loop.
+        if (info.SameAs(_info) && ReferenceEquals(Shell.Page, _info))
+        {
+            return;
+        }
+
+        _info = info;
+        Shell.SetPage(this, _info);
+    }
+
+    // When navigating, the new page's ShellPage registers before the old one is disposed; passing `this` as the
+    // owner makes ClearPage a no-op for the old page, so it cannot wipe out the new page's info.
+    public void Dispose() => Shell.ClearPage(this);
+}

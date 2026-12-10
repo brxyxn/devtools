@@ -1,0 +1,23 @@
+/* Home page styles (from the Home and Shell frames in the Penpot design).
+   DEV NOTE: a .razor.css file is "CSS isolation" — like CSS Modules. The build rewrites every selector here to
+   only match elements rendered by Home.razor (it adds an attribute such as [b-3xk9w2] to both), so .tool-card
+   cannot leak into other pages. Elements rendered by child components (<Icon>, <Keys>) do not get the attribute;
+   style those with ::deep, e.g. `.ti ::deep .icon`. */
+.home { max-width: 1080px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--space-6); }
+.welcome-actions { margin-top: var(--space-3); }
+
+.section-h { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-2); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.06em; color: var(--fg-subtle); font-weight: var(--weight-medium); }
+.jump-hint { text-transform: none; letter-spacing: 0; }
+
+.tool-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: var(--space-2); }
+.tool-card { display: flex; gap: var(--space-3); align-items: flex-start; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-panel); color: var(--fg); text-decoration: none; transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease); }
+.tool-card:hover { border-color: var(--accent-border); background: var(--bg-raised); text-decoration: none; }
+.tool-card .ti { width: 32px; height: 32px; border-radius: var(--radius-md); background: var(--accent-soft); color: var(--accent-text); display: grid; place-items: center; flex: none; }
+.tool-card .tt { display: block; font-weight: var(--weight-semibold); }
+.tool-card .td { display: block; color: var(--fg-muted); font-size: var(--text-sm); }
+.tool-card .tk { margin-left: auto; }
+
+/* Development-only CodeEditor demo */
+.demo-hint { margin: 0 0 var(--space-2); }
+.home ::deep .demo-editor { height: 220px; }
+.demo-status { margin-top: var(--space-2); font-size: var(--text-sm); }

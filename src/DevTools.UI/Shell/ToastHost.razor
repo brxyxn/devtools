@@ -1,0 +1,42 @@
+@* Bottom-right toasts from ToastService. Each disappears after 5 s; ones with Undo show the Mod+Z hint. *@
+@implements IDisposable
+@inject ToastService Toasts
+
+@if (Toasts.Items.Count > 0)
+{
+    <div class="toasts" aria-live="polite">
+        @foreach (var toast in Toasts.Items)
+        {
+            @* DEV NOTE: @key tells the diffing which element belongs to which toast — React's `key` prop. Without
+               it, removing the first toast would re-use its DOM node for the second one. *@
+            <div class="toast @(toast.Tone is { } tone ? $"is-{tone}" : null)" @key="toast.Id">
+                <Icon Name="@toast.Icon" />
+                @if (toast.Highlight is { Length: > 0 } highlight && toast.Message.IndexOf(highlight, StringComparison.Ordinal) is var at and >= 0)
+                {
+                    <span class="grow">@toast.Message[..at]<span class="toast-hl">@highlight</span>@toast.Message[(at + highlight.Length)..]</span>
+                }
+                else
+                {
+                    <span class="grow">@toast.Message</span>
+                }
+                @if (toast.Undo is not null)
+                {
+                    <button class="btn btn-sm" @onclick="() => Toasts.UndoAsync(toast.Id)">
+                        <Icon Name="undo" Class="icon-sm" />Undo <Keys Chord="_undoKeys" />
+                    </button>
+                }
+                <button class="icon-btn" aria-label="Dismiss" @onclick="() => Toasts.Dismiss(toast.Id)"><Icon Name="x" Class="icon-sm" /></button>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private static readonly KeyChord _undoKeys = new("Mod+Z");
+
+    protected override void OnInitialized() => Toasts.Changed += OnChanged;
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Toasts.Changed -= OnChanged;
+}

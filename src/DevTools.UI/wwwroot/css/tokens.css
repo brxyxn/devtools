@@ -1,0 +1,177 @@
+/* DevTools design tokens.
+   Copied verbatim into the Blazor app (DevTools.UI/wwwroot/tokens.css).
+   Only custom properties live here: no selectors other than the theme roots.
+   Dark is the default; set data-theme="light" on <html> for light. */
+
+:root {
+  /* Type */
+  --font-sans: "Geist", "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Geist Mono", "JetBrains Mono", "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
+
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-base: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+
+  --leading-tight: 1.25;
+  --leading-base: 1.45;
+  --leading-code: 20px;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+
+  /* Spacing (4 px grid) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  /* Radius */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-full: 999px;
+
+  /* Sizes */
+  --control-h: 28px;
+  --control-h-lg: 34px;
+  --row-h: 30px;
+  --sidebar-w: 228px;
+  --rail-w: 52px;
+  --titlebar-h: 52px;
+
+  /* Motion */
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --dur-fast: 100ms;
+  --dur: 160ms;
+
+  /* Layers */
+  --z-sticky: 10;
+  --z-drawer: 40;
+  --z-overlay: 50;
+  --z-toast: 60;
+}
+
+/* ---------- Dark (default) ---------- */
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #0d0e12;
+  --bg-panel: #121318;
+  --bg-raised: #18191f;
+  --bg-inset: #0a0b0e;
+  --bg-hover: #1e2028;
+  --bg-active: #262933;
+  --bg-scrim: rgba(4, 5, 8, 0.62);
+
+  --border: #24262e;
+  --border-strong: #363946;
+
+  --fg: #e7e8ec;
+  --fg-muted: #a0a3b1;
+  --fg-subtle: #747786;
+
+  --accent: #818cf8;
+  --accent-hover: #939cfa;
+  --accent-fg: #0d0e12;
+  --accent-text: #a5aefc;
+  --accent-soft: rgba(129, 140, 248, 0.14);
+  --accent-border: rgba(129, 140, 248, 0.42);
+
+  --ok: #34d399;
+  --ok-soft: rgba(52, 211, 153, 0.13);
+  --warn: #fbbf24;
+  --warn-soft: rgba(251, 191, 36, 0.13);
+  --err: #fb7185;
+  --err-soft: rgba(251, 113, 133, 0.13);
+  --info: #60a5fa;
+  --info-soft: rgba(96, 165, 250, 0.13);
+
+  /* Diff: emerald added, rose removed, indigo-blue modified */
+  --diff-add-bg: rgba(52, 211, 153, 0.11);
+  --diff-add-word: rgba(52, 211, 153, 0.32);
+  --diff-del-bg: rgba(251, 113, 133, 0.11);
+  --diff-del-word: rgba(251, 113, 133, 0.34);
+  --diff-mod-bg: rgba(96, 165, 250, 0.10);
+  --diff-gap-bg: repeating-linear-gradient(135deg, transparent 0 5px, rgba(255, 255, 255, 0.035) 5px 6px);
+
+  /* Syntax */
+  --syn-key: #a5aefc;
+  --syn-string: #86d9a8;
+  --syn-number: #f5b971;
+  --syn-keyword: #f08fb4;
+  --syn-comment: #6b6e7b;
+  --syn-punct: #8b8e9c;
+  --match-bg: rgba(251, 191, 36, 0.26);
+  --match-alt-bg: rgba(129, 140, 248, 0.30);
+
+  --grid-dot: rgba(255, 255, 255, 0.055);
+  --shadow-pop: 0 16px 48px rgba(0, 0, 0, 0.55), 0 0 0 1px var(--border-strong);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+}
+
+/* ---------- Light ---------- */
+[data-theme="light"] {
+  color-scheme: light;
+
+  --bg: #f6f6f8;
+  --bg-panel: #ffffff;
+  --bg-raised: #ffffff;
+  --bg-inset: #eff0f3;
+  --bg-hover: #ecedf1;
+  --bg-active: #e2e3e9;
+  --bg-scrim: rgba(24, 25, 31, 0.38);
+
+  --border: #e0e2e8;
+  --border-strong: #c6c9d2;
+
+  --fg: #191a1f;
+  --fg-muted: #555866;
+  --fg-subtle: #7b7e8c;
+
+  --accent: #4f55d6;
+  --accent-hover: #4349c4;
+  --accent-fg: #ffffff;
+  --accent-text: #3f45c0;
+  --accent-soft: rgba(79, 85, 214, 0.10);
+  --accent-border: rgba(79, 85, 214, 0.38);
+
+  --ok: #047857;
+  --ok-soft: rgba(4, 120, 87, 0.10);
+  --warn: #a15c07;
+  --warn-soft: rgba(180, 100, 9, 0.12);
+  --err: #be123c;
+  --err-soft: rgba(190, 18, 60, 0.09);
+  --info: #1d5fc4;
+  --info-soft: rgba(29, 95, 196, 0.09);
+
+  --diff-add-bg: rgba(16, 185, 129, 0.13);
+  --diff-add-word: rgba(16, 185, 129, 0.36);
+  --diff-del-bg: rgba(244, 63, 94, 0.11);
+  --diff-del-word: rgba(244, 63, 94, 0.30);
+  --diff-mod-bg: rgba(59, 130, 246, 0.10);
+  --diff-gap-bg: repeating-linear-gradient(135deg, transparent 0 5px, rgba(0, 0, 0, 0.045) 5px 6px);
+
+  --syn-key: #3f45c0;
+  --syn-string: #0b7a4b;
+  --syn-number: #a14f06;
+  --syn-keyword: #b3246b;
+  --syn-comment: #858896;
+  --syn-punct: #6a6d7a;
+  --match-bg: rgba(245, 158, 11, 0.30);
+  --match-alt-bg: rgba(79, 85, 214, 0.22);
+
+  --grid-dot: rgba(0, 0, 0, 0.07);
+  --shadow-pop: 0 16px 48px rgba(24, 25, 31, 0.18), 0 0 0 1px var(--border-strong);
+  --shadow-sm: 0 1px 2px rgba(24, 25, 31, 0.08);
+  --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+}
