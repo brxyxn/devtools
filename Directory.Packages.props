@@ -36,7 +36,7 @@
 
   <ItemGroup Label="JSON tools">
     <!-- JSON Schema validation (draft-06 to 2020-12) for the JSON Validator. Pure library, no I/O. -->
-    <PackageVersion Include="JsonSchema.Net" Version="9.7.1" />
+    <PackageVersion Include="JsonSchema.Net" Version="9.7.3" />
   </ItemGroup>
 
   <ItemGroup Label="Desktop">
