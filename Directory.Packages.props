@@ -30,7 +30,7 @@
     <PackageVersion Include="Anthropic" Version="13.16.0" />
     <PackageVersion Include="OpenAI" Version="2.15.0" />
     <!-- Spike 3 settled on 1.9.1: 16 kHz mono float32, CPU runtime (Metal on Apple Silicon). -->
-    <PackageVersion Include="Whisper.net" Version="1.9.1" />
+    <PackageVersion Include="Whisper.net" Version="1.9.6" />
     <PackageVersion Include="Whisper.net.Runtime" Version="1.9.1" />
   </ItemGroup>
 
