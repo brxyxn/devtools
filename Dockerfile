@@ -40,7 +40,7 @@ COPY src/DevTools.UI/ src/DevTools.UI/
 COPY src/DevTools.Web/ src/DevTools.Web/
 RUN dotnet publish src/DevTools.Web/DevTools.Web.csproj -c Release -o /app --no-restore -p:Version=$VERSION
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0
+FROM mcr.microsoft.com/dotnet/aspnet:11.0
 WORKDIR /app
 # The .NET images set DOTNET_RUNNING_IN_CONTAINER=true, so DataPaths puts the database (and the Data Protection
 # keys) in /data. Mount a volume there or every `docker run` starts empty. $APP_UID is the image's non-root user.
